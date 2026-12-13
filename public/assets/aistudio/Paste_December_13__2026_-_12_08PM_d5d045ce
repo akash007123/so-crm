@@ -1,0 +1,1300 @@
+# MASTER DEVELOPMENT PROMPT
+## Build a Production-Ready Real-Time AI CRM Assistant Using LLM, RAG, Vector Database & Live MongoDB Integration
+
+### 1. Project Objective
+
+Act as a Senior AI Engineer, LLM Architect, RAG Engineer, Node.js Backend Developer, MongoDB Architect, AI Security Engineer, and Full-Stack Developer.
+
+I want to implement a fully functional, intelligent, real-time AI chatbot inside my existing SoSapient CRM website.
+
+The chatbot should understand the complete CRM application and answer questions about virtually every piece of information that the currently logged-in user is authorized to access.
+
+It should work like an intelligent CRM employee assistant.
+
+A user should be able to ask questions in natural language, such as:
+
+- Show me all leads assigned to me.
+- What is the current status of Rahul's lead?
+- Who is handling this lead?
+- What is the contact number of this customer?
+- Show me all leads that have not been contacted.
+- Which leads have pending follow-ups?
+- What is the status of deal ABC?
+- Which deals are currently in negotiation?
+- How many deals were closed this month?
+- What is our total closed-won revenue?
+- Which sales executive has the highest conversion rate?
+- How many leads were generated this week?
+- Which deals are expected to close this month?
+- Show me overdue follow-ups.
+- What activities did a particular employee complete today?
+- What is the latest update on a particular customer?
+- Summarize the complete history of this lead.
+- Compare this month's sales performance with last month.
+- Which lead sources generate the most conversions?
+- What are the pending tasks for my team?
+
+The chatbot must understand the intent, retrieve relevant information from the actual CRM database, and provide accurate, contextual, easy-to-understand answers.
+
+**The most important requirement: The chatbot must not invent CRM records, names, contact information, deal statuses, revenue figures, dates, or any other business information.**
+
+If the required information cannot be verified, the chatbot must clearly say that it could not find or verify the information.
+
+Do not build a basic chatbot that only responds with generic LLM knowledge. Build a genuine CRM-integrated AI assistant.
+
+---
+
+### 2. Mandatory First Step – Analyze the Existing Application
+
+Before implementing anything, deeply analyze the entire existing CRM application.
+
+Do not start by creating a new chatbot interface without understanding the existing application.
+
+Inspect the complete frontend and backend.
+
+#### Frontend analysis
+
+Inspect:
+
+- All routes and pages.
+- Dashboard.
+- Leads module.
+- Deals module.
+- Sales pipeline.
+- Employee management.
+- Activities.
+- Follow-ups.
+- Tasks.
+- Customers and contacts.
+- Sales targets.
+- Reports and analytics.
+- Notifications.
+- User management.
+- Roles and permissions.
+- Settings.
+- Existing reusable components.
+- Existing modal and drawer components.
+- Existing API service architecture.
+- Redux Toolkit and RTK Query configuration.
+- Authentication state.
+- Current user and role information.
+- Existing chat or messaging components, if any.
+
+#### Backend analysis
+
+Inspect:
+
+- Express application.
+- Server configuration.
+- MongoDB connection.
+- All Mongoose models.
+- All controllers.
+- All routes.
+- All services.
+- Authentication middleware.
+- Authorization middleware.
+- Validation middleware.
+- Existing business logic.
+- Existing database relationships.
+- Existing aggregation pipelines.
+- Existing search functionality.
+- Existing notification functionality.
+- Existing logging and error handling.
+
+Understand the actual database schema and business workflows before creating the AI integration.
+
+Create:
+
+- `ai-chatbot-analysis.md`
+- `ai-chatbot-database-mapping.md`
+- `ai-chatbot-architecture.md`
+
+Do not create duplicate models or duplicate business logic.
+
+---
+
+### 3. Strict Frontend and Backend Separation
+
+The existing project must maintain completely separate frontend and backend folders.
+
+Required structure:
+
+```text
+project-root/
+│
+├── frontend/
+│   └── src/
+│       ├── components/
+│       │   └── ai-assistant/
+│       ├── pages/
+│       ├── redux/
+│       ├── services/
+│       ├── hooks/
+│       ├── routes/
+│       └── ...
+│
+├── backend/
+│   └── src/
+│       ├── config/
+│       ├── controllers/
+│       ├── routes/
+│       ├── middleware/
+│       ├── models/
+│       ├── services/
+│       │   └── ai/
+│       ├── validators/
+│       ├── utils/
+│       └── ...
+│
+└── documentation/
+    ├── ai-chatbot-analysis.md
+    ├── ai-chatbot-database-mapping.md
+    └── ai-chatbot-architecture.md
+```
+
+Technology requirements:
+
+**Frontend**
+- Existing React application.
+- TypeScript.
+- Vite.
+- Tailwind CSS.
+- Existing Redux Toolkit architecture.
+- Existing API service layer.
+
+**Backend**
+- Node.js.
+- Express.js.
+- JavaScript ES Modules.
+- MongoDB.
+- Mongoose.
+- Existing authentication and authorization system.
+
+Do not use Docker.
+
+Do not put backend code inside the frontend folder.
+
+Do not put frontend code inside the backend folder.
+
+The frontend must communicate with the AI assistant through authenticated backend APIs.
+
+---
+
+### 4. Core Architecture – Hybrid RAG + Live CRM Data Retrieval
+
+Build a hybrid architecture with three complementary information sources.
+
+#### A. Live CRM database retrieval
+
+Use live MongoDB queries for structured and frequently changing business information.
+
+Examples:
+
+- Leads.
+- Deals.
+- Deal status.
+- Lead status.
+- Assignments.
+- Customer information.
+- Employee records.
+- Follow-ups.
+- Tasks.
+- Activities.
+- Sales targets.
+- Revenue.
+- Reports.
+- Dashboard statistics.
+
+Never depend on old vector embeddings for current transactional values.
+
+If the user asks about a lead's latest status, retrieve the actual lead record from MongoDB.
+
+If the user asks for the current deal value, retrieve the current deal document.
+
+If the user asks for sales performance, use accurate database queries and aggregation pipelines.
+
+#### B. RAG and vector search
+
+Use Retrieval-Augmented Generation to retrieve relevant contextual information from:
+
+- CRM notes.
+- Lead descriptions.
+- Deal descriptions.
+- Customer interaction histories.
+- Activity notes.
+- Uploaded CRM documents.
+- Internal product documentation.
+- Company knowledge documents.
+- Process documentation.
+- FAQs.
+- Other relevant unstructured CRM content.
+
+Generate embeddings for appropriate documents and store them in a vector database.
+
+Retrieve relevant chunks when the user's question requires contextual knowledge.
+
+#### C. LLM reasoning and answer generation
+
+Pass the following into the LLM:
+
+- User question.
+- Authenticated user context.
+- Authorized CRM query results.
+- Relevant vector search results.
+- Conversation context.
+- Tool execution results.
+- Data freshness information.
+
+The LLM should generate a clear answer grounded in verified results.
+
+It must not invent information that is absent from the retrieved data.
+
+**Important architectural principle:**
+
+```text
+User Question
+     |
+     v
+Intent Detection
+     |
+     v
+Query Classification
+     |
+     +--------------------------+
+     |                          |
+     v                          v
+Live CRM Data Retrieval     RAG Vector Search
+     |                          |
+     v                          v
+MongoDB Queries             Relevant Documents
+     |                          |
+     +------------+-------------+
+                  |
+                  v
+          Context Validation
+                  |
+                  v
+             LLM Response
+                  |
+                  v
+        Source & Permission Check
+                  |
+                  v
+           Final AI Answer
+```
+
+Use both retrieval mechanisms when a question requires both current CRM facts and additional contextual explanations.
+
+---
+
+### 5. LLM Provider Architecture
+
+Build a provider-independent LLM integration.
+
+Support configurable providers, depending on actual available API credentials:
+
+- OpenAI.
+- Google Gemini.
+- Other compatible LLM providers through an adapter if required.
+
+Implement a centralized provider service.
+
+Example:
+
+```text
+backend/src/services/ai/
+    provider/
+        llmProvider.js
+        openaiProvider.js
+        geminiProvider.js
+
+    rag/
+        embeddingService.js
+        documentIngestionService.js
+        vectorSearchService.js
+        retrievalService.js
+
+    tools/
+        crmToolRegistry.js
+        leadTools.js
+        dealTools.js
+        employeeTools.js
+        activityTools.js
+        analyticsTools.js
+
+    chatbot/
+        intentService.js
+        queryPlanner.js
+        contextBuilder.js
+        answerGenerator.js
+        responseValidator.js
+```
+
+Requirements:
+
+- Keep provider-specific logic isolated.
+- Allow changing the model using environment variables.
+- Use a suitable model for tool calling and reasoning.
+- Use an embedding model compatible with the chosen vector index.
+- Handle API failures and rate limits.
+- Implement timeouts and retry policies carefully.
+- Never expose LLM API keys to the frontend.
+- Never hardcode credentials.
+- Never silently fall back to fake answers if a provider fails.
+
+---
+
+### 6. Vector Database Architecture
+
+First inspect the existing MongoDB setup.
+
+Prefer MongoDB Atlas Vector Search if the existing deployment supports the required vector search functionality.
+
+This avoids unnecessarily introducing another database and keeps CRM records and vector-indexed knowledge within the existing data ecosystem.
+
+If Atlas Vector Search is unavailable, evaluate a dedicated vector database such as Qdrant as an alternative.
+
+Do not add a second database without documenting why it is necessary.
+
+#### Suggested collections
+
+Create appropriate collections or extend existing models without duplicating business records.
+
+**AIKnowledgeDocument**
+
+Suggested fields:
+
+- title
+- content
+- sourceType
+- sourceId
+- sourceCollection
+- category
+- tags
+- metadata
+- visibility
+- createdBy
+- updatedBy
+- version
+- isActive
+- createdAt
+- updatedAt
+
+**AIKnowledgeChunk**
+
+Suggested fields:
+
+- documentId
+- content
+- embedding
+- chunkIndex
+- tokenCount
+- metadata
+- sourceType
+- sourceId
+- permissions metadata
+- createdAt
+- updatedAt
+
+**AIConversation**
+
+Suggested fields:
+
+- userId
+- title
+- status
+- lastMessageAt
+- createdAt
+- updatedAt
+
+**AIMessage**
+
+Suggested fields:
+
+- conversationId
+- userId
+- role
+- content
+- sources
+- toolCalls
+- status
+- feedback
+- createdAt
+
+**AIUsageLog**
+
+Suggested fields:
+
+- userId
+- conversationId
+- provider
+- model
+- inputTokens
+- outputTokens
+- latency
+- requestStatus
+- errorCode
+- createdAt
+
+Adapt these schemas to the actual application.
+
+Do not store unnecessary sensitive CRM information in embeddings.
+
+#### Vector search requirements
+
+- Generate embeddings for eligible knowledge documents.
+- Use consistent embedding dimensions and model versions.
+- Chunk long documents intelligently.
+- Preserve document and source references.
+- Support metadata filtering.
+- Support access-control filtering.
+- Support document updates.
+- Support document deletion.
+- Support re-indexing.
+- Avoid duplicate chunks.
+- Track embedding status.
+- Handle failed embedding jobs.
+- Implement background ingestion and re-indexing.
+
+If the embedding model changes, support controlled re-embedding and index migration.
+
+---
+
+### 7. Real-Time CRM Data Access Through Secure Tools
+
+This is one of the most important parts of the project.
+
+Create a secure CRM tool registry so the LLM can request relevant information through predefined backend functions.
+
+The LLM must never directly access MongoDB or execute arbitrary database queries.
+
+Build controlled tools such as:
+
+#### Lead tools
+
+- `searchLeads`
+- `getLeadById`
+- `getLeadDetails`
+- `getLeadActivities`
+- `getLeadFollowUps`
+- `getLeadsByStatus`
+- `getLeadsByAssignee`
+- `getOverdueLeads`
+- `getLeadConversionStats`
+- `getLeadHistory`
+
+#### Deal tools
+
+- `searchDeals`
+- `getDealById`
+- `getDealDetails`
+- `getDealsByStage`
+- `getDealsByStatus`
+- `getDealsByAssignee`
+- `getClosedWonDeals`
+- `getClosedLostDeals`
+- `getUpcomingDeals`
+- `getDealHistory`
+- `getDealPipelineStats`
+
+#### Employee and team tools
+
+- `getEmployeeDetails`
+- `getSalesExecutivePerformance`
+- `getTeamPerformance`
+- `getEmployeeActivities`
+- `getEmployeeTargets`
+
+#### Activity and follow-up tools
+
+- `searchActivities`
+- `getPendingFollowUps`
+- `getOverdueFollowUps`
+- `getUpcomingFollowUps`
+- `getCustomerInteractionHistory`
+
+#### Analytics tools
+
+- `getDashboardOverview`
+- `getRevenueAnalytics`
+- `getLeadSourceAnalytics`
+- `getConversionAnalytics`
+- `getSalesPerformance`
+- `getTargetAchievement`
+- `getMonthlySalesComparison`
+
+#### General tools
+
+- `searchCRMRecords`
+- `getCurrentUser`
+- `searchKnowledgeBase`
+- `getCRMHelpDocumentation`
+
+These are logical tool names, not necessarily separate public REST endpoints. Implement them as internal backend services with validated inputs.
+
+Every tool must:
+
+1. Receive authenticated user context.
+2. Validate parameters.
+3. Check role and permissions.
+4. Apply ownership and team restrictions.
+5. Query only authorized data.
+6. Return structured results.
+7. Include source record identifiers.
+8. Handle missing records.
+9. Avoid unnecessary sensitive fields.
+10. Log important execution information safely.
+
+Never allow the LLM to bypass authorization.
+
+---
+
+### 8. Natural Language Understanding and Intent Detection
+
+The chatbot should understand natural language, including variations in wording.
+
+Support queries such as:
+
+- "Show my leads."
+- "Mere leads dikhao."
+- "Rahul wali lead ka status kya hai?"
+- "Which deals are pending?"
+- "Is month kitni sales hui?"
+- "Show deals handled by Amit."
+- "Find leads that have not been contacted."
+- "What happened in the last meeting with this customer?"
+
+Support English and Hindi, including Hinglish where practical.
+
+Implement query classification:
+
+- Single-record lookup.
+- Multi-record search.
+- Aggregation.
+- Comparison.
+- Historical activity lookup.
+- Follow-up lookup.
+- Knowledge/document retrieval.
+- Multi-step CRM question.
+- Ambiguous question.
+- Unsupported question.
+
+Resolve references using available CRM context.
+
+For example:
+
+User: "What is its status?"
+
+If the previous message clearly identified one lead or deal, use that context. Otherwise ask which record they mean.
+
+Do not guess when multiple CRM records have similar names.
+
+---
+
+### 9. Accurate Answers – Hallucination Prevention
+
+Accuracy must be prioritized over response creativity.
+
+Implement the following rules:
+
+1. Every CRM-specific factual answer must be grounded in actual retrieved data.
+2. Do not fabricate records.
+3. Do not invent contact details.
+4. Do not assume a lead is converted without checking its actual status.
+5. Do not invent deal values.
+6. Do not calculate totals using incomplete datasets.
+7. Do not present outdated vector data as live transactional data.
+8. Do not claim an operation succeeded before the backend confirms it.
+9. Do not invent information when a record is not found.
+10. Ask for clarification when a query is ambiguous.
+11. Distinguish unavailable information from a value that is genuinely empty.
+12. Clearly state when an answer is based on incomplete or stale data.
+13. Do not confuse similarly named leads, deals, or employees.
+14. Use deterministic backend calculations for numeric answers.
+15. Validate the final answer against retrieved evidence.
+
+Example:
+
+User:
+"What is the status of Rahul's deal?"
+
+If a unique matching deal is found:
+
+"The deal 'Website Development – Rahul' is currently in Negotiation. Its expected closing date is 20 December 2026. Assigned executive: Amit."
+
+Show only values actually retrieved from the database.
+
+If multiple records match:
+
+"I found multiple deals associated with Rahul. Which deal are you referring to?"
+
+If no record is found:
+
+"I couldn't find a matching deal for Rahul in the CRM records you are authorized to access."
+
+Never generate an answer just to avoid saying that information is unavailable.
+
+#### Answer confidence and source validation
+
+Implement a retrieval validation layer.
+
+Check:
+
+- Record existence.
+- Record identity.
+- Retrieval completeness.
+- Permission status.
+- Data freshness.
+- Conflicting records.
+- Required fields.
+- Query execution success.
+
+Do not rely on an LLM-generated confidence score as proof of correctness.
+
+If evidence is insufficient, ask a clarification question or return an explicit limitation.
+
+---
+
+### 10. Role-Based Data Security
+
+Integrate the existing CRM authentication and authorization system.
+
+The chatbot must respect the exact permissions of the currently authenticated user.
+
+Examples:
+
+**Admin**
+- Access authorized company-wide CRM information.
+- View company-wide leads, deals, reports, and analytics.
+
+**Manager**
+- Access authorized team records and performance information.
+- Cannot automatically access unrelated restricted information.
+
+**Sales Executive**
+- Access only records allowed by the existing ownership and permission rules.
+- Cannot access another employee's restricted records simply by asking the chatbot.
+
+**HR**
+- Access authorized employee and HR information.
+- Do not expose restricted sales, customer, or financial information without permission.
+
+Use actual roles and permissions discovered in the existing application.
+
+Important:
+
+- Apply permissions before sending information to the LLM.
+- Filter vector search results by access permissions.
+- Recheck permissions when fetching source records.
+- Never use frontend role information as authorization proof.
+- Protect against prompt injection attempts.
+- Do not let user messages override system security rules.
+- Do not allow cross-user conversation access.
+- Do not expose API keys, internal prompts, secrets, or private system information.
+
+The LLM must never receive records that the authenticated user is not allowed to see.
+
+---
+
+### 11. Real-Time Chatbot User Interface
+
+Build a premium, modern AI assistant interface consistent with the existing CRM design system.
+
+Do not redesign the whole CRM.
+
+Implement a floating AI assistant button accessible from relevant CRM pages.
+
+On click, open a polished chatbot panel or drawer.
+
+Required interface features:
+
+- Floating assistant button.
+- Chat panel.
+- Conversation history.
+- New conversation.
+- Message input.
+- Send button.
+- Enter-to-send.
+- Shift+Enter for new lines.
+- Streaming responses.
+- Typing indicator.
+- Stop generation.
+- Retry failed messages.
+- Copy answer.
+- Feedback buttons.
+- Clear conversation.
+- Suggested questions.
+- Source references.
+- Loading states.
+- Error states.
+- Mobile-responsive interface.
+- Desktop-friendly layout.
+- Dark/light theme compatibility if supported by the existing website.
+
+#### Suggested question examples
+
+Display relevant suggestions:
+
+- Show my pending leads.
+- Which deals are closing this month?
+- Show overdue follow-ups.
+- Give me this month's sales summary.
+- Who is our top-performing sales executive?
+- Summarize a lead's activity history.
+
+Contextual suggestions can change depending on the current page.
+
+For example:
+
+On a lead detail page:
+- Summarize this lead.
+- Show recent interactions.
+- What follow-ups are pending?
+- What is the latest lead status?
+
+On a deal detail page:
+- Summarize this deal.
+- Show its stage history.
+- Who is assigned to this deal?
+- What is the expected closing date?
+
+---
+
+### 12. Real-Time Response Streaming
+
+Implement real-time response delivery.
+
+Prefer Server-Sent Events (SSE) for one-way streamed AI responses if that fits the existing architecture.
+
+Use WebSockets only if bidirectional real-time features are genuinely required.
+
+The user should see the response as it is generated instead of waiting for the entire response.
+
+Implement:
+
+- Streaming text.
+- Connection status.
+- Stream cancellation.
+- Request timeout.
+- Retry handling.
+- Disconnect handling.
+- Partial response error handling.
+- Conversation persistence.
+- Message ordering.
+- Duplicate request prevention.
+
+Do not store incomplete responses as successful final messages.
+
+Ensure streaming works with the existing authentication strategy.
+
+---
+
+### 13. Source References and CRM Record Cards
+
+Every factual CRM answer should include traceable sources.
+
+For example:
+
+"Found 3 matching leads."
+
+Display compact CRM record cards:
+
+- Lead name.
+- Company.
+- Lead status.
+- Assigned executive.
+- Last updated date.
+- Link to open the lead.
+
+For deals:
+
+- Deal title.
+- Deal value.
+- Deal stage.
+- Assigned executive.
+- Expected closing date.
+- Link to open the deal.
+
+For analytics:
+
+- Calculation period.
+- Number of records included.
+- Relevant filters.
+- Date range.
+
+Sources should link to actual CRM records using existing frontend routes.
+
+Do not generate fake links.
+
+If a result is aggregated, identify the date range and query filters used.
+
+---
+
+### 14. CRM Knowledge Ingestion Pipeline
+
+Build an automatic knowledge ingestion system.
+
+The chatbot should understand relevant CRM information without requiring manual document uploads for every update.
+
+Ingest appropriate information from:
+
+- CRM lead descriptions.
+- Deal descriptions.
+- Notes.
+- Activities.
+- Customer interaction summaries.
+- Uploaded documents.
+- Internal knowledge documents.
+- CRM help documentation.
+
+Use a background processing mechanism for embedding generation and updates.
+
+Requirements:
+
+- New document ingestion.
+- Document updates.
+- Document deletion.
+- Chunk generation.
+- Embedding generation.
+- Vector indexing.
+- Index status tracking.
+- Retry handling.
+- Duplicate detection.
+- Re-indexing.
+- Error reporting.
+
+Do not indiscriminately embed every field in every collection.
+
+For frequently changing structured data, use live database tools instead of relying on embeddings.
+
+#### Synchronization
+
+When relevant CRM content changes:
+
+1. Identify whether the change affects indexed knowledge.
+2. Update or invalidate the corresponding knowledge chunks.
+3. Re-embed when necessary.
+4. Ensure deleted or inaccessible records are no longer retrievable.
+5. Keep vector metadata consistent with source record permissions.
+
+Use reliable background jobs or an existing queue mechanism if appropriate.
+
+Do not claim that vector synchronization is instantaneous unless the implementation guarantees it.
+
+---
+
+### 15. Conversation Memory
+
+Implement conversation context so the user can ask follow-up questions naturally.
+
+Example:
+
+User:
+"Show me Rahul's lead."
+
+Assistant:
+"Found Rahul's lead..."
+
+User:
+"What is its current status?"
+
+Assistant:
+"Rahul's lead is currently Qualified."
+
+User:
+"Who is handling it?"
+
+Assistant:
+"It is assigned to Amit."
+
+Requirements:
+
+- Store conversation history.
+- Maintain relevant recent context.
+- Resolve pronouns and references.
+- Support conversation titles.
+- Support multiple conversations.
+- Allow users to delete their own conversations.
+- Apply retention limits.
+- Avoid carrying sensitive information between unrelated conversations.
+- Revalidate CRM access on every request.
+
+Conversation memory is contextual assistance, not an authorization mechanism.
+
+Never assume that a previously accessible record remains accessible forever.
+
+---
+
+### 16. CRM Actions Through Chatbot
+
+In addition to answering questions, the architecture may support controlled CRM actions.
+
+Examples:
+
+- Create a lead.
+- Update lead status.
+- Assign a lead.
+- Create a follow-up.
+- Add a note.
+- Update a deal stage.
+- Create a task.
+- Schedule an activity.
+
+However, actions must be explicitly authorized.
+
+Rules:
+
+1. Clearly identify the requested action.
+2. Resolve the exact target record.
+3. Validate the user's permissions.
+4. Validate all required parameters.
+5. Show a confirmation before executing important changes.
+6. Execute through existing CRM business services.
+7. Return the actual backend result.
+8. Log the operation.
+9. Never claim success if the operation failed.
+
+Start with read-only capabilities and introduce write actions only after read-only retrieval is reliable.
+
+Do not allow arbitrary code execution, arbitrary MongoDB queries, or unrestricted database writes through the LLM.
+
+---
+
+### 17. Chatbot API Architecture
+
+Create secure API endpoints inside the existing backend.
+
+Suggested structure:
+
+```text
+/api/v1/ai/chat
+/api/v1/ai/chat/stream
+/api/v1/ai/conversations
+/api/v1/ai/conversations/:id
+/api/v1/ai/conversations/:id/messages
+/api/v1/ai/feedback
+/api/v1/ai/suggestions
+/api/v1/ai/knowledge/sources
+/api/v1/ai/knowledge/reindex
+/api/v1/ai/health
+```
+
+Only expose administrative ingestion and re-indexing endpoints to authorized administrators.
+
+Each endpoint must use:
+
+- Authentication middleware.
+- Authorization middleware.
+- Request validation.
+- Rate limiting.
+- Ownership checks.
+- Centralized error handling.
+
+Do not expose internal tool execution endpoints directly to ordinary frontend users.
+
+---
+
+### 18. Performance, Cost & Reliability
+
+Optimize for practical company usage.
+
+Implement:
+
+- Streaming responses.
+- Efficient vector retrieval.
+- MongoDB indexes.
+- Limited context windows.
+- Relevant conversation history only.
+- Query result limits.
+- Efficient aggregation pipelines.
+- Embedding reuse.
+- Background indexing.
+- Provider timeout handling.
+- Rate limiting.
+- Token usage tracking.
+- Usage monitoring.
+- Safe retries.
+- Request cancellation.
+- Caching only for data where freshness and authorization remain correct.
+
+Never cache private CRM responses across users.
+
+Avoid sending entire CRM collections or unnecessary personal information to the LLM.
+
+Use the smallest relevant context that supports an accurate answer.
+
+---
+
+### 19. Privacy, Security & Compliance
+
+Implement:
+
+- Secure API key management.
+- User-scoped conversations.
+- Role-based CRM retrieval.
+- Permission-filtered vector search.
+- Secure file processing.
+- Prompt injection protection.
+- Sensitive field redaction where appropriate.
+- Audit logs.
+- Usage logs.
+- Data retention controls.
+- Conversation deletion.
+- Secure error handling.
+
+Do not send confidential company data to an external model provider unless the configured provider, company policy, and applicable data-processing requirements permit it.
+
+Document which data is sent to the LLM provider.
+
+Never log full prompts containing sensitive CRM data unnecessarily.
+
+---
+
+### 20. Testing and Accuracy Evaluation
+
+Do not consider the chatbot complete just because it can generate responses.
+
+Build a test suite using actual test CRM records and expected answers.
+
+Test:
+
+#### Lead questions
+- Find a lead by name.
+- Find leads by status.
+- Find leads by assigned executive.
+- Retrieve lead contact information.
+- Retrieve latest notes.
+- Retrieve lead history.
+- Find pending follow-ups.
+
+#### Deal questions
+- Find a deal by title.
+- Retrieve deal stage.
+- Retrieve deal value.
+- Retrieve expected close date.
+- Find deals by stage.
+- Find closed-won deals.
+- Find overdue deals.
+
+#### Analytics questions
+- Calculate monthly revenue.
+- Calculate conversion rate.
+- Compare monthly performance.
+- Find top-performing executives.
+- Calculate target achievement.
+
+#### RAG questions
+- Retrieve relevant internal documentation.
+- Summarize lead notes.
+- Retrieve relevant activity context.
+- Answer questions about company CRM workflows.
+
+#### Security tests
+- Attempt to access another user's restricted lead.
+- Attempt to retrieve unauthorized deals.
+- Attempt to override system instructions.
+- Attempt to access hidden information through vector search.
+- Attempt to access another user's conversation.
+- Attempt unauthorized write operations.
+
+#### Hallucination tests
+- Ask about nonexistent leads.
+- Ask about nonexistent deals.
+- Ask for missing contact details.
+- Ask ambiguous questions.
+- Ask for information that is not available.
+- Ask for outdated information.
+- Ask questions involving conflicting records.
+
+Expected behavior must be explicit.
+
+If a record does not exist, the chatbot must say so rather than inventing one.
+
+Track evaluation metrics:
+
+- Retrieval precision.
+- Retrieval recall.
+- Answer correctness.
+- Groundedness.
+- Permission enforcement.
+- Tool execution accuracy.
+- Response latency.
+- Unanswered question rate.
+
+Create:
+
+`ai-chatbot-test-report.md`
+
+Do not claim zero hallucinations. Build measurable safeguards, evaluate failures, and improve the system continuously.
+
+---
+
+### 21. Admin AI Configuration & Monitoring
+
+If the existing CRM permissions allow it, create an AI configuration section for authorized administrators.
+
+Possible controls:
+
+- Enable/disable AI assistant.
+- Configure model provider.
+- Configure model name.
+- Configure embedding model.
+- View ingestion status.
+- View vector indexing status.
+- Re-index knowledge.
+- View request counts.
+- View token usage.
+- View latency.
+- View failed requests.
+- Manage knowledge sources.
+- Configure usage limits.
+- Configure retention settings.
+
+Never display API secrets in the frontend.
+
+Keep provider credentials exclusively on the backend.
+
+---
+
+### 22. Environment Configuration
+
+Create backend environment variables as needed.
+
+Example:
+
+```env
+AI_ENABLED=true
+
+AI_PROVIDER=openai
+AI_MODEL=
+AI_EMBEDDING_MODEL=
+
+OPENAI_API_KEY=
+GEMINI_API_KEY=
+
+AI_MAX_CONTEXT_TOKENS=
+AI_MAX_OUTPUT_TOKENS=
+AI_REQUEST_TIMEOUT=
+
+VECTOR_PROVIDER=mongodb_atlas
+VECTOR_INDEX_NAME=
+
+AI_MAX_RESULTS=10
+AI_MAX_HISTORY_MESSAGES=10
+
+AI_RATE_LIMIT_WINDOW=
+AI_RATE_LIMIT_MAX_REQUESTS=
+```
+
+Adapt variable names to the actual provider and implementation.
+
+Do not expose these variables through Vite environment configuration.
+
+Never commit real secrets.
+
+---
+
+### 23. Implementation Phases
+
+Follow this order:
+
+**Phase 1:** Deeply inspect existing frontend and backend.
+
+**Phase 2:** Analyze every CRM module, collection, model, permission, and workflow.
+
+**Phase 3:** Create AI architecture and database mapping documentation.
+
+**Phase 4:** Design the hybrid RAG and live database retrieval system.
+
+**Phase 5:** Implement the LLM provider abstraction.
+
+**Phase 6:** Implement embeddings and vector database integration.
+
+**Phase 7:** Implement knowledge ingestion and synchronization.
+
+**Phase 8:** Implement secure CRM tool registry.
+
+**Phase 9:** Implement intent detection and query planning.
+
+**Phase 10:** Implement hybrid retrieval and context validation.
+
+**Phase 11:** Implement grounded answer generation.
+
+**Phase 12:** Implement streaming chatbot APIs.
+
+**Phase 13:** Build the chatbot UI inside the existing CRM.
+
+**Phase 14:** Implement conversation history and contextual follow-ups.
+
+**Phase 15:** Implement source references and CRM record cards.
+
+**Phase 16:** Implement optional confirmed CRM actions.
+
+**Phase 17:** Implement security, monitoring, and usage controls.
+
+**Phase 18:** Test accuracy, authorization, hallucination resistance, and performance.
+
+**Phase 19:** Document and deploy the completed integration.
+
+Do not skip any phase.
+
+---
+
+### 24. Final Acceptance Criteria
+
+The implementation is complete only when:
+
+- [ ] The existing CRM frontend and backend have been analyzed.
+- [ ] The chatbot is integrated into the existing CRM UI.
+- [ ] Frontend and backend remain completely separate.
+- [ ] The chatbot uses a real LLM provider.
+- [ ] The system uses real embedding generation.
+- [ ] Vector database integration works.
+- [ ] Knowledge ingestion works.
+- [ ] Live MongoDB retrieval works.
+- [ ] Lead questions return actual lead records.
+- [ ] Deal questions return actual deal records.
+- [ ] Employee and team questions respect permissions.
+- [ ] Follow-up and activity queries work.
+- [ ] Analytics use actual database calculations.
+- [ ] Hindi, English, and Hinglish questions are supported where practical.
+- [ ] Answers include verifiable sources.
+- [ ] Ambiguous questions trigger clarification.
+- [ ] Missing records are never fabricated.
+- [ ] Outdated vector information is not presented as live data.
+- [ ] Role-based access is enforced before retrieval.
+- [ ] Unauthorized records cannot leak through RAG.
+- [ ] Streaming responses work.
+- [ ] Conversation history works.
+- [ ] CRM record links work.
+- [ ] Error and retry handling work.
+- [ ] Usage and latency are monitored.
+- [ ] Security tests pass.
+- [ ] Accuracy evaluation is documented.
+
+---
+
+### 25. Final Critical Instructions
+
+Do not build a simple question-answer chatbot.
+
+Build an intelligent, real-time, CRM-aware AI assistant that understands the actual SoSapient CRM database, its modules, relationships, business logic, permissions, and records.
+
+The chatbot must be able to answer questions about every CRM module that the authenticated user is authorized to access.
+
+Use:
+
+- LLM for language understanding and answer generation.
+- RAG for contextual knowledge retrieval.
+- Vector database for semantic document search.
+- Live MongoDB queries for current CRM records.
+- Backend tools for accurate calculations and controlled operations.
+- Role-based permissions for security.
+- Source references for traceability.
+- Streaming APIs for real-time responses.
+
+**Most importantly: Never let the LLM guess CRM facts. Retrieve, verify, and then answer.**
+
+Start by analyzing the existing application. Then implement the complete system, integrate it into the existing website, test it thoroughly, and document the final implementation.
+
+Do not stop after creating a chatbot UI or architecture document. Deliver a fully functional, tested, production-ready CRM AI assistant.

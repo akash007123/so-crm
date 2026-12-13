@@ -1,0 +1,8 @@
+{
+  "name": "Vantage Internal Sales CRM",
+  "description": "Centralized internal company sales CRM with role-based access control, lead and deal management, drag-and-drop sales pipeline, employee directory, analytics, sales targets, audit logs, and office TV overview mode.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

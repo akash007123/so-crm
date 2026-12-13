@@ -1,0 +1,37 @@
+# SoSapient CRM
+
+> SoSapient CRM is a sales CRM, lead management, deal pipeline, customer management, and role-based analytics platform developed by SoSapient for growing businesses in India and Madhya Pradesh (Indore, Ujjain, Bhopal, and Dewas).
+
+## Core Product Pages
+
+- [SoSapient CRM Overview](https://sosapient.in/): Main product page for Sales CRM Software, Lead Management Software, Sales Pipeline Management, Customer Management, and Role-Based Dashboards.
+- [CRM Features & Technical Architecture](https://sosapient.in/features): Deep dive into 4-role RBAC, 0–100 rule-based lead scoring, 7-stage Kanban deal pipeline, merge-variable email templates, customizable dashboards, MongoDB security, and honest automation vs. planned AI roadmap.
+- [Frequently Asked Questions](https://sosapient.in/faq): Direct AEO answers covering sales CRM concepts, lead tracking, deduplication, security, and India deployment.
+- [Request a Demo & Contact Sales](https://sosapient.in/contact): Submit a demo or workspace setup inquiry.
+- [Privacy Policy](https://sosapient.in/privacy): Transparent inventory of authentication cookies, browser storage, MongoDB records, and consent-based analytics.
+
+## Regional CRM Solutions (India & Madhya Pradesh)
+
+- [CRM Software in India](https://sosapient.in/crm-software-india): Sales CRM workflows for Indian startups, SMEs, IT companies, agencies, and corporate teams.
+- [CRM Software in Madhya Pradesh](https://sosapient.in/crm-software-madhya-pradesh): Multi-city MP sales team management across Indore, Bhopal, Ujjain, and Dewas.
+- [Sales CRM Software in Indore](https://sosapient.in/crm-software-indore): Lead and deal tracking for Indore IT firms, software studios, digital agencies, and B2B businesses.
+- [CRM Solutions in Ujjain](https://sosapient.in/crm-software-ujjain): Lead follow-ups and customer databases for Ujjain service, education, and regional trade teams.
+- [CRM Software in Bhopal](https://sosapient.in/crm-software-bhopal): Role-based governance, audit logs, and enterprise service sales workflows for Bhopal organizations.
+- [CRM Software in Dewas](https://sosapient.in/crm-software-dewas): Deduplicated B2B account management and industrial quotation pipelines for Dewas businesses.
+
+## Educational CRM Guides
+
+- [CRM Resource Hub](https://sosapient.in/guides): Practical sales CRM and pipeline management guides.
+- [What Is Sales CRM Software?](https://sosapient.in/guides/what-is-sales-crm-software): Definition, core modules, and CRM vs. spreadsheets comparison.
+- [How to Manage Sales Leads Efficiently](https://sosapient.in/guides/how-to-manage-sales-leads-efficiently): Lead capture, ownership logs, 0–100 rule scoring, and email follow-ups.
+- [Sales Pipeline Management Guide](https://sosapient.in/guides/sales-pipeline-management-guide): 7-stage Kanban pipeline management, probability defaults, and deal hygiene.
+- [How to Choose CRM Software in India](https://sosapient.in/guides/how-to-choose-crm-software-in-india): 7-point buyer evaluation checklist for Indian businesses.
+
+## Verified Live Capabilities vs. Planned Roadmap
+
+- Live Today: 4-role backend RBAC (Admin, Manager, Sales Executive, HR), automated 0–100 rule-based lead scoring, 7-stage drag-and-drop Kanban pipeline, deduplicated lead-to-deal customer conversion, email templates with per-lead history, customizable drag-and-drop dashboards, privacy-hardened Office TV display, and Node.js + Express + MongoDB REST API.
+- Planned Roadmap (Not Yet Released): Generative AI email drafting, ML win-probability forecasting, and predictive churn insights.
+
+## Excluded Private Routes
+
+- Employee sign-in, authenticated CRM workspace modules, confirmation pages, and internal APIs are intentionally excluded from public indexing.

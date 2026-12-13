@@ -1,0 +1,391 @@
+import mongoose from 'mongoose';
+import { Activity, Deal, Employee, Notification, SalesTarget } from '../models/index.js';
+import { getTeamUserIds } from '../middleware/auth.middleware.js';
+import { createNotification, writeAuditLog } from '../services/audit.service.js';
+import { scoreSingleLead } from '../services/scoring.service.js';
+import { sendSuccess } from '../utils/apiResponse.js';
+import { AppError } from '../utils/AppError.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { escapeRegex } from '../utils/csv.js';
+
+// ======================== EMPLOYEES ========================
+
+export const listEmployees = asyncHandler(async (req, res) => {
+  const search = String(req.query.search || '').trim();
+  const department = String(req.query.department || '').trim();
+  const status = String(req.query.status || '').trim();
+
+  const query = {};
+  if (search) {
+    const regex = new RegExp(escapeRegex(search), 'i');
+    query.$or = [
+      { first_name: regex },
+      { last_name: regex },
+      { email: regex },
+      { employee_code: regex },
+      { designation: regex },
+    ];
+  }
+  if (department && department !== 'All') query.department = department;
+  if (status && status !== 'All') query.employment_status = status;
+
+  const [docs, departments] = await Promise.all([
+    Employee.find(query)
+      .sort({ employee_code: 1 })
+      .populate('reporting_manager_id', 'first_name last_name')
+      .lean(),
+    Employee.distinct('department'),
+  ]);
+
+  return sendSuccess(res, {
+    items: docs.map((e) => ({
+      ...e,
+      id: String(e._id),
+      _id: undefined,
+      reporting_manager_id: e.reporting_manager_id ? String(e.reporting_manager_id._id) : null,
+      reporting_manager_name: e.reporting_manager_id
+        ? `${e.reporting_manager_id.first_name} ${e.reporting_manager_id.last_name}`
+        : null,
+    })),
+    departments: departments.sort(),
+  });
+});
+
+export const createEmployee = asyncHandler(async (req, res) => {
+  const d = req.body;
+  const dup = await Employee.findOne({ email: d.email.toLowerCase() }).select('_id').lean();
+  if (dup) throw new AppError('An employee profile with this email already exists.', 409);
+
+  const count = await Employee.countDocuments();
+  const code = `EMP-${1001 + count + Math.floor(Math.random() * 50)}`;
+
+  const created = await Employee.create({
+    ...d,
+    employee_code: code,
+    email: d.email.toLowerCase(),
+    reporting_manager_id:
+      d.reporting_manager_id && mongoose.isValidObjectId(d.reporting_manager_id)
+        ? d.reporting_manager_id
+        : null,
+  });
+
+  await writeAuditLog({
+    userId: req.user._id,
+    userName: `${req.user.first_name} ${req.user.last_name}`,
+    userRole: req.user.role,
+    action: 'CREATE_EMPLOYEE',
+    module: 'Employees',
+    recordId: created._id,
+    newValue: { employee_code: code, name: `${d.first_name} ${d.last_name}`, department: d.department },
+    ipAddress: req.ip || '',
+  });
+
+  return sendSuccess(res, created.toJSON(), { statusCode: 201 });
+});
+
+export const updateEmployee = asyncHandler(async (req, res) => {
+  const existing = await Employee.findById(req.params.id);
+  if (!existing) throw new AppError('Employee not found.', 404);
+
+  const prev = { employment_status: existing.employment_status, department: existing.department };
+  const fields = [
+    'first_name',
+    'last_name',
+    'mobile',
+    'department',
+    'designation',
+    'employment_type',
+    'employment_status',
+    'assigned_role',
+    'address',
+    'emergency_contact',
+    'onboarding_stage',
+  ];
+
+  for (const field of fields) {
+    if (req.body[field] !== undefined) existing[field] = req.body[field];
+  }
+  if (req.body.reporting_manager_id !== undefined) {
+    existing.reporting_manager_id =
+      req.body.reporting_manager_id && mongoose.isValidObjectId(req.body.reporting_manager_id)
+        ? req.body.reporting_manager_id
+        : null;
+  }
+  await existing.save();
+
+  await writeAuditLog({
+    userId: req.user._id,
+    userName: `${req.user.first_name} ${req.user.last_name}`,
+    userRole: req.user.role,
+    action: 'UPDATE_EMPLOYEE',
+    module: 'Employees',
+    recordId: existing._id,
+    previousValue: prev,
+    newValue: { employment_status: existing.employment_status, department: existing.department },
+    ipAddress: req.ip || '',
+  });
+
+  return sendSuccess(res, existing.toJSON());
+});
+
+export const deleteEmployee = asyncHandler(async (req, res) => {
+  const existing = await Employee.findById(req.params.id);
+  if (!existing) throw new AppError('Employee not found.', 404);
+
+  await existing.deleteOne();
+
+  await writeAuditLog({
+    userId: req.user._id,
+    userName: `${req.user.first_name} ${req.user.last_name}`,
+    userRole: req.user.role,
+    action: 'DELETE_EMPLOYEE',
+    module: 'Employees',
+    recordId: existing._id,
+    previousValue: { employee_code: existing.employee_code },
+    ipAddress: req.ip || '',
+  });
+
+  return sendSuccess(res, { deleted: true });
+});
+
+// ======================== ACTIVITIES ========================
+
+export const listActivities = asyncHandler(async (req, res) => {
+  const user = req.user;
+  const query = {};
+
+  if (user.role === 'Manager') {
+    const teamIds = await getTeamUserIds(user.id);
+    query.assigned_to = { $in: teamIds };
+  } else if (user.role === 'Sales Executive') {
+    query.assigned_to = user._id;
+  }
+
+  const status = String(req.query.status || '').trim();
+  const type = String(req.query.type || '').trim();
+  if (status && status !== 'All') query.status = status;
+  if (type && type !== 'All') query.activity_type = type;
+
+  const docs = await Activity.find(query)
+    .sort({ due_date: 1 })
+    .populate('assigned_to', 'first_name last_name avatar_color')
+    .populate('lead_id', 'company_name')
+    .populate('deal_id', 'deal_title')
+    .lean();
+
+  return sendSuccess(res, {
+    items: docs.map((a) => ({
+      ...a,
+      id: String(a._id),
+      _id: undefined,
+      assigned_to: a.assigned_to ? String(a.assigned_to._id) : null,
+      owner_name: a.assigned_to ? `${a.assigned_to.first_name} ${a.assigned_to.last_name}` : '',
+      owner_color: a.assigned_to?.avatar_color || '#635BDB',
+      lead_id: a.lead_id ? String(a.lead_id._id) : null,
+      lead_company: a.lead_id?.company_name || null,
+      deal_id: a.deal_id ? String(a.deal_id._id) : null,
+      deal_title: a.deal_id?.deal_title || null,
+    })),
+  });
+});
+
+export const createActivity = asyncHandler(async (req, res) => {
+  const d = req.body;
+  const user = req.user;
+  const ownerId =
+    d.assigned_to &&
+    mongoose.isValidObjectId(d.assigned_to) &&
+    (user.role === 'Admin' || user.role === 'Manager')
+      ? d.assigned_to
+      : user._id;
+
+  const created = await Activity.create({
+    ...d,
+    lead_id: d.lead_id && mongoose.isValidObjectId(d.lead_id) ? d.lead_id : null,
+    deal_id: d.deal_id && mongoose.isValidObjectId(d.deal_id) ? d.deal_id : null,
+    assigned_to: ownerId,
+    created_by: user._id,
+  });
+
+  if (String(ownerId) !== user.id) {
+    await createNotification({
+      userId: ownerId,
+      title: 'Follow-up Scheduled',
+      message: `${user.first_name} ${user.last_name} assigned "${d.title}" due ${d.due_date}.`,
+      type: 'info',
+      entityType: 'activity',
+      entityId: created._id,
+    });
+  }
+
+  if (created.lead_id) {
+    await scoreSingleLead(created.lead_id);
+  }
+
+  return sendSuccess(res, created.toJSON(), { statusCode: 201 });
+});
+
+export const updateActivity = asyncHandler(async (req, res) => {
+  const existing = await Activity.findById(req.params.id);
+  if (!existing) throw new AppError('Activity not found.', 404);
+
+  const user = req.user;
+  if (user.role === 'Sales Executive' && String(existing.assigned_to) !== user.id) {
+    throw new AppError('Access denied.', 403);
+  }
+  if (user.role === 'Manager') {
+    const teamIds = await getTeamUserIds(user.id);
+    if (!teamIds.includes(String(existing.assigned_to))) {
+      throw new AppError('Access denied.', 403);
+    }
+  }
+
+  for (const field of ['title', 'description', 'status', 'priority', 'due_date', 'outcome']) {
+    if (req.body[field] !== undefined) existing[field] = req.body[field];
+  }
+  await existing.save();
+
+  return sendSuccess(res, existing.toJSON());
+});
+
+export const deleteActivity = asyncHandler(async (req, res) => {
+  const existing = await Activity.findById(req.params.id);
+  if (!existing) throw new AppError('Activity not found.', 404);
+
+  await existing.deleteOne();
+  return sendSuccess(res, { deleted: true });
+});
+
+// ======================== SALES TARGETS ========================
+
+export const listTargets = asyncHandler(async (req, res) => {
+  const user = req.user;
+  let query = {};
+
+  if (user.role === 'Manager') {
+    const teamIds = await getTeamUserIds(user.id);
+    query = {
+      $or: [{ assigned_manager_id: user._id }, { assigned_user_id: { $in: teamIds } }],
+    };
+  } else if (user.role === 'Sales Executive') {
+    query = { assigned_user_id: user._id };
+  }
+
+  const targets = await SalesTarget.find(query)
+    .sort({ scope: 1, start_date: -1 })
+    .populate('assigned_user_id', 'first_name last_name')
+    .populate('assigned_manager_id', 'first_name last_name')
+    .lean();
+
+  const wonDeals = await Deal.find({ is_deleted: false, deal_status: 'Won' })
+    .select('deal_value assigned_to assigned_manager closed_at updated_at created_at')
+    .lean();
+
+  const items = await Promise.all(
+    targets.map(async (t) => {
+      const startMs = new Date(`${t.start_date}T00:00:00Z`).getTime();
+      const endMs = new Date(`${t.end_date}T23:59:59Z`).getTime();
+
+      let eligible = wonDeals.filter((d) => {
+        const ts = new Date(d.closed_at || d.updated_at || d.created_at).getTime();
+        return ts >= startMs && ts <= endMs;
+      });
+
+      if (t.scope === 'Team' && t.assigned_manager_id) {
+        const mgrId = String(t.assigned_manager_id._id || t.assigned_manager_id);
+        const teamIds = await getTeamUserIds(mgrId);
+        eligible = eligible.filter(
+          (d) => String(d.assigned_manager) === mgrId || teamIds.includes(String(d.assigned_to))
+        );
+      } else if (t.scope === 'Individual' && t.assigned_user_id) {
+        const uid = String(t.assigned_user_id._id || t.assigned_user_id);
+        eligible = eligible.filter((d) => String(d.assigned_to) === uid);
+      }
+
+      const achieved = eligible.reduce((s, d) => s + Number(d.deal_value || 0), 0);
+      const remaining = Math.max(0, t.target_amount - achieved);
+      const achievementPct =
+        t.target_amount > 0 ? Number(((achieved / t.target_amount) * 100).toFixed(1)) : 0;
+
+      return {
+        ...t,
+        id: String(t._id),
+        _id: undefined,
+        assigned_user_id: t.assigned_user_id ? String(t.assigned_user_id._id) : null,
+        assigned_user_name: t.assigned_user_id
+          ? `${t.assigned_user_id.first_name} ${t.assigned_user_id.last_name}`
+          : null,
+        assigned_manager_id: t.assigned_manager_id ? String(t.assigned_manager_id._id) : null,
+        assigned_manager_name: t.assigned_manager_id
+          ? `${t.assigned_manager_id.first_name} ${t.assigned_manager_id.last_name}`
+          : null,
+        achieved_amount: achieved,
+        remaining_amount: remaining,
+        achievement_pct: achievementPct,
+      };
+    })
+  );
+
+  return sendSuccess(res, { items });
+});
+
+export const createTarget = asyncHandler(async (req, res) => {
+  const d = req.body;
+  const created = await SalesTarget.create({
+    ...d,
+    assigned_user_id:
+      d.assigned_user_id && mongoose.isValidObjectId(d.assigned_user_id)
+        ? d.assigned_user_id
+        : null,
+    assigned_manager_id:
+      d.assigned_manager_id && mongoose.isValidObjectId(d.assigned_manager_id)
+        ? d.assigned_manager_id
+        : null,
+    created_by: req.user._id,
+  });
+
+  await writeAuditLog({
+    userId: req.user._id,
+    userName: `${req.user.first_name} ${req.user.last_name}`,
+    userRole: req.user.role,
+    action: 'CREATE_TARGET',
+    module: 'Sales Targets',
+    recordId: created._id,
+    newValue: { title: d.title, target_amount: d.target_amount, scope: d.scope },
+    ipAddress: req.ip || '',
+  });
+
+  return sendSuccess(res, created.toJSON(), { statusCode: 201 });
+});
+
+export const deleteTarget = asyncHandler(async (req, res) => {
+  await SalesTarget.findByIdAndDelete(req.params.id);
+  return sendSuccess(res, { deleted: true });
+});
+
+// ======================== NOTIFICATIONS ========================
+
+export const listNotifications = asyncHandler(async (req, res) => {
+  const [docs, unreadCount] = await Promise.all([
+    Notification.find({ user_id: req.user._id }).sort({ created_at: -1 }).limit(50).lean(),
+    Notification.countDocuments({ user_id: req.user._id, is_read: 0 }),
+  ]);
+
+  return sendSuccess(res, {
+    items: docs.map((n) => ({ ...n, id: String(n._id), _id: undefined })),
+    unreadCount,
+  });
+});
+
+export const markNotificationRead = asyncHandler(async (req, res) => {
+  await Notification.updateOne(
+    { _id: req.params.id, user_id: req.user._id },
+    { $set: { is_read: 1 } }
+  );
+  return sendSuccess(res, { read: true });
+});
+
+export const markAllNotificationsRead = asyncHandler(async (req, res) => {
+  await Notification.updateMany({ user_id: req.user._id, is_read: 0 }, { $set: { is_read: 1 } });
+  return sendSuccess(res, { readAll: true });
+});

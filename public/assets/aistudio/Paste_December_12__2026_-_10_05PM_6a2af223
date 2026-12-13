@@ -1,0 +1,1412 @@
+# MASTER DEVELOPMENT PROMPT
+# INTERNAL COMPANY SALES CRM MANAGEMENT SYSTEM
+
+Act as a Principal Software Architect, Senior React TypeScript Developer, Node.js Backend Engineer, MongoDB Database Architect, UI/UX Designer, Application Security Engineer, and QA Engineer.
+
+Your responsibility is to architect, design, and develop a complete, production-ready Internal Company Sales CRM Management System.
+
+The CRM will be developed exclusively for our company and used by our internal employees.
+
+The primary objective is to manage all company sales operations through one centralized application.
+
+The system must be modern, attractive, responsive, secure, scalable, maintainable, and fully functional.
+
+IMPORTANT: This is not a multi-tenant SaaS application. Do not implement subscription billing, tenant registration, or public customer workspaces.
+
+Build one centralized company CRM with four internal user roles:
+
+1. Admin
+2. Manager
+3. Sales Executive
+4. HR
+
+The application must have complete authentication, authorization, lead management, deal management, employee management, sales pipeline, dashboard analytics, and reporting.
+
+Do not create a static UI or dummy application. All modules must be integrated with the backend and MongoDB.
+
+==================================================
+1. TECHNOLOGY STACK
+==================================================
+
+FRONTEND:
+
+- React.js
+- Vite
+- TypeScript (TSX)
+- Tailwind CSS
+- Redux Toolkit
+- RTK Query
+- React Router DOM
+- React Hook Form
+- Zod
+- Recharts
+- Lucide React
+- Framer Motion
+- TanStack Table
+- dnd-kit
+- date-fns
+- Sonner
+
+BACKEND:
+
+- Node.js
+- Express.js
+- JavaScript (ES Modules)
+- MongoDB
+- Mongoose
+- JWT
+- bcrypt
+- Zod or Joi
+- Helmet
+- Express Rate Limit
+- Cookie Parser
+- CORS
+- Multer
+- Nodemailer
+
+ARCHITECTURE:
+
+- Frontend must use TypeScript.
+- Backend must use JavaScript only.
+- Frontend and backend must be independent applications.
+- Use REST APIs for communication.
+- Use MongoDB for persistent storage.
+- Implement centralized error handling.
+- Implement reusable components and services.
+- Do not use Docker.
+- Do not mix frontend and backend files.
+- Do not use hardcoded production data.
+
+==================================================
+2. STRICT PROJECT STRUCTURE
+==================================================
+
+Create two independent root directories.
+
+PROJECT ROOT/
+│
+├── frontend/
+│   ├── public/
+│   ├── src/
+│   │   ├── assets/
+│   │   ├── components/
+│   │   │   ├── ui/
+│   │   │   ├── common/
+│   │   │   ├── layout/
+│   │   │   ├── dashboard/
+│   │   │   ├── charts/
+│   │   │   ├── leads/
+│   │   │   ├── deals/
+│   │   │   ├── employees/
+│   │   │   ├── activities/
+│   │   │   ├── auth/
+│   │   │   └── forms/
+│   │   ├── pages/
+│   │   ├── layouts/
+│   │   ├── redux/
+│   │   ├── services/
+│   │   ├── hooks/
+│   │   ├── routes/
+│   │   ├── types/
+│   │   ├── schemas/
+│   │   ├── utils/
+│   │   ├── constants/
+│   │   ├── styles/
+│   │   ├── App.tsx
+│   │   └── main.tsx
+│   ├── .env.example
+│   ├── package.json
+│   ├── tsconfig.json
+│   └── vite.config.ts
+│
+├── backend/
+│   ├── src/
+│   │   ├── config/
+│   │   ├── controllers/
+│   │   ├── models/
+│   │   ├── routes/
+│   │   ├── middleware/
+│   │   ├── services/
+│   │   ├── validators/
+│   │   ├── utils/
+│   │   ├── constants/
+│   │   ├── jobs/
+│   │   ├── scripts/
+│   │   ├── uploads/
+│   │   ├── app.js
+│   │   └── server.js
+│   ├── .env.example
+│   ├── package.json
+│   └── README.md
+│
+└── README.md
+
+STRICT SEPARATION RULES:
+
+1. All frontend code must remain inside frontend/.
+2. All backend code must remain inside backend/.
+3. Never put frontend components, TSX files, Tailwind files, or browser code in backend/.
+4. Never put Express controllers, MongoDB models, middleware, or server code in frontend/.
+5. Maintain separate package.json files.
+6. Maintain separate dependencies.
+7. Maintain separate environment variables.
+8. Frontend must communicate with backend only through HTTP APIs.
+
+==================================================
+3. AUTHENTICATION AND USER REGISTRATION
+==================================================
+
+Build a complete authentication system.
+
+LOGIN PAGE:
+
+- Email
+- Password
+- Show/Hide Password
+- Remember Me
+- Forgot Password
+- Login Button
+- Form Validation
+- Loading State
+- Error Messages
+- Success Notifications
+
+SIGNUP / REGISTRATION:
+
+- First Name
+- Last Name
+- Email
+- Mobile Number
+- Password
+- Confirm Password
+
+Because this is an internal company CRM, registration must be controlled by Admin.
+
+Implement:
+- Admin-created user accounts.
+- Invitation-based registration.
+- Account activation.
+- Account approval.
+- Secure password setup.
+- User role assignment by Admin.
+
+Never allow public signup users to assign themselves privileged roles.
+
+AUTHENTICATION FEATURES:
+
+- JWT access tokens.
+- Secure refresh tokens.
+- Refresh token rotation.
+- HttpOnly cookies.
+- Password hashing using bcrypt.
+- Forgot password.
+- Reset password.
+- Change password.
+- Logout.
+- Session management.
+- Account status management.
+- Login history.
+- Token revocation.
+- Protected routes.
+
+Do not store sensitive authentication tokens in localStorage.
+
+==================================================
+4. ROLE-BASED ACCESS CONTROL
+==================================================
+
+Implement four internal company roles.
+
+ADMIN:
+
+Full company CRM administration.
+
+Permissions:
+
+- Access company-wide dashboard.
+- Manage all leads.
+- Manage all deals.
+- Manage all employees.
+- Create user accounts.
+- Edit user accounts.
+- Assign user roles.
+- Manage user permissions.
+- Assign leads.
+- Reassign leads.
+- Assign deals.
+- View company revenue.
+- View all sales analytics.
+- Manage sales targets.
+- View sales team performance.
+- Export reports.
+- Manage CRM settings.
+- View audit logs.
+- Activate/deactivate accounts.
+
+MANAGER:
+
+Sales team management.
+
+Permissions:
+
+- Access team dashboard.
+- View team leads.
+- Create leads.
+- Edit authorized team leads.
+- Assign leads to sales executives.
+- View team deals.
+- Manage authorized deals.
+- Track team revenue.
+- Monitor sales performance.
+- Track follow-ups.
+- View team reports.
+- Monitor individual sales executives.
+
+SALES EXECUTIVE:
+
+Individual sales management.
+
+Permissions:
+
+- Access personal dashboard.
+- Create leads.
+- View assigned leads.
+- Edit permitted leads.
+- Update lead status.
+- Create deals.
+- View assigned deals.
+- Update deal stages.
+- Add customer notes.
+- Schedule follow-ups.
+- Record activities.
+- View personal reports.
+- Track individual sales targets.
+
+HR:
+
+Employee management.
+
+Permissions:
+
+- View employee directory.
+- Create employee profiles.
+- Edit employee information.
+- Manage onboarding.
+- Update employment status.
+- Manage employee departments.
+- Manage permitted employee records.
+- View employee-related reports.
+
+HR must not automatically access private customer information, deal values, or company revenue reports.
+
+RBAC RULES:
+
+- Use centralized permission management.
+- Implement backend authorization middleware.
+- Check permissions on every protected API.
+- Validate resource ownership.
+- Validate team-level access.
+- Prevent unauthorized role modification.
+- Never depend only on hiding frontend buttons.
+
+==================================================
+5. MAIN APPLICATION LAYOUT
+==================================================
+
+Build a premium enterprise CRM layout.
+
+SIDEBAR:
+
+- Dashboard
+- Leads
+- Deals
+- Sales Pipeline
+- Employees
+- Activities
+- Follow-ups
+- Analytics & Reports
+- Notifications
+- Settings
+- User Management
+- Roles & Permissions
+- Audit Logs
+
+Display navigation items according to user permissions.
+
+HEADER:
+
+- Global Search
+- Quick Add
+- Notifications
+- Breadcrumb
+- Theme Switcher
+- User Profile
+- User Role
+- Profile Settings
+- Logout
+
+Implement:
+- Collapsible sidebar.
+- Mobile navigation drawer.
+- Responsive header.
+- Breadcrumb navigation.
+- Active menu states.
+
+==================================================
+6. ROLE-BASED DASHBOARDS
+==================================================
+
+Build different dashboards according to the authenticated user's role.
+
+ADMIN DASHBOARD:
+
+KPI cards:
+
+- Total Leads
+- New Leads
+- Active Leads
+- Qualified Leads
+- Converted Leads
+- Total Deals
+- Open Deals
+- Won Deals
+- Lost Deals
+- Total Revenue
+- Conversion Rate
+- Average Deal Value
+- Monthly Revenue
+- Target Achievement
+
+MANAGER DASHBOARD:
+
+- Team Leads
+- Assigned Leads
+- Converted Leads
+- Team Deals
+- Won Deals
+- Lost Deals
+- Team Revenue
+- Team Conversion Rate
+- Upcoming Follow-ups
+- Executive Performance
+
+SALES EXECUTIVE DASHBOARD:
+
+- My Leads
+- New Leads
+- Active Leads
+- Converted Leads
+- My Deals
+- Won Deals
+- My Revenue
+- My Conversion Rate
+- Upcoming Follow-ups
+- Today's Activities
+- Personal Target Progress
+
+HR DASHBOARD:
+
+- Total Employees
+- Active Employees
+- Inactive Employees
+- New Joiners
+- Department Distribution
+- Employment Status
+- Employee Records
+
+Every dashboard must use real data from MongoDB through backend aggregation APIs.
+
+==================================================
+7. ADVANCED DASHBOARD CHARTS
+==================================================
+
+Use Recharts for all chart visualizations.
+
+LINE CHART:
+
+Sales and revenue performance.
+
+Display:
+- Daily revenue
+- Weekly revenue
+- Monthly revenue
+- Previous-period comparison
+- Revenue growth
+- Conversion trends
+
+BAR CHART:
+
+Lead status distribution.
+
+Display:
+- New
+- Contacted
+- Qualified
+- Proposal Sent
+- Negotiation
+- Converted
+- Lost
+
+DONUT CHART:
+
+Lead source distribution and lead status percentages.
+
+Display:
+- Counts
+- Percentages
+- Interactive tooltips
+- Legends
+- Total records
+
+DEALS PIPELINE CHART:
+
+Show deal stages and deal values.
+
+SALES EXECUTIVE PERFORMANCE:
+
+Compare:
+- Leads assigned
+- Leads converted
+- Deals closed
+- Revenue generated
+- Conversion rate
+- Target achievement
+
+MONTHLY REVENUE COMPARISON:
+
+- Current month
+- Previous month
+- Current quarter
+- Previous quarter
+- Yearly revenue
+
+DEAL WIN/LOSS CHART:
+
+- Won deals
+- Lost deals
+- Open deals
+- Win rate
+- Loss rate
+
+Every chart must:
+- Display real database values.
+- Support interactive tooltips.
+- Support date filters.
+- Support role-based data access.
+- Handle empty datasets.
+- Display loading skeletons.
+- Display proper empty states.
+- Update when filters change.
+
+==================================================
+8. KPI CARDS AND PERCENTAGE CALCULATIONS
+==================================================
+
+Each KPI card must contain:
+
+- Icon
+- Title
+- Main value
+- Percentage
+- Growth indicator
+- Previous-period comparison
+- Mini trend line where useful
+
+Use accurate business formulas.
+
+LEAD CONVERSION RATE:
+
+Converted Leads / Eligible Total Leads × 100
+
+DEAL WIN RATE:
+
+Won Deals / (Won Deals + Lost Deals) × 100
+
+REVENUE GROWTH:
+
+(Current Revenue - Previous Revenue) / Previous Revenue × 100
+
+TARGET ACHIEVEMENT:
+
+Achieved Revenue / Target Revenue × 100
+
+AVERAGE DEAL VALUE:
+
+Total Won Deal Value / Number of Won Deals
+
+LEAD SOURCE DISTRIBUTION:
+
+Leads from Source / Total Leads × 100
+
+Handle:
+- Zero denominators.
+- Missing records.
+- Null values.
+- Deleted records.
+- Timezone differences.
+- Date range boundaries.
+
+Use consistent definitions throughout the application.
+
+==================================================
+9. LEAD MANAGEMENT MODULE
+==================================================
+
+Build a complete lead management system.
+
+LEAD FIELDS:
+
+- Lead ID
+- First Name
+- Last Name
+- Company Name
+- Email
+- Phone Number
+- Alternate Phone
+- Website
+- Industry
+- Designation
+- Country
+- State
+- City
+- Address
+- Lead Source
+- Lead Status
+- Priority
+- Assigned Sales Executive
+- Assigned Manager
+- Estimated Budget
+- Interested Service/Product
+- Expected Closing Date
+- Description
+- Tags
+- Notes
+- Next Follow-up Date
+- Created By
+- Updated By
+- Created At
+- Updated At
+
+LEAD STATUSES:
+
+- New
+- Contacted
+- Qualified
+- Proposal Sent
+- Negotiation
+- Converted
+- Lost
+
+CRUD FUNCTIONALITY:
+
+- Add Lead
+- View Lead
+- Edit Lead
+- Delete Lead
+- Bulk Delete
+- Search Leads
+- Filter Leads
+- Sort Leads
+- Pagination
+- Assign Leads
+- Reassign Leads
+- Update Lead Status
+- Update Priority
+- Import CSV
+- Export CSV
+- Detect Duplicates
+- Add Notes
+- Schedule Follow-ups
+- View Activity History
+- Convert Lead into Deal
+
+LEAD LISTING UI:
+
+- Professional data table.
+- Global search.
+- Advanced filters.
+- Status badges.
+- Priority indicators.
+- Employee assignment.
+- Date filters.
+- Column sorting.
+- Pagination.
+- Bulk actions.
+- Export.
+- Add Lead button.
+
+LEAD DETAILS:
+
+Create tabs:
+- Overview
+- Contact Information
+- Notes
+- Activities
+- Follow-ups
+- Deals
+- History
+
+Record every important change in the activity timeline.
+
+==================================================
+10. DEAL MANAGEMENT MODULE
+==================================================
+
+Build complete deal CRUD functionality.
+
+DEAL FIELDS:
+
+- Deal ID
+- Deal Title
+- Related Lead
+- Company Name
+- Contact Person
+- Deal Value
+- Currency
+- Pipeline Stage
+- Deal Status
+- Probability
+- Expected Closing Date
+- Assigned Sales Executive
+- Assigned Manager
+- Product/Service
+- Description
+- Notes
+- Created By
+- Updated By
+- Created At
+- Updated At
+
+DEAL STAGES:
+
+- Qualification
+- Needs Analysis
+- Proposal
+- Negotiation
+- Contract Sent
+- Closed Won
+- Closed Lost
+
+FEATURES:
+
+- Add Deal
+- View Deal
+- Edit Deal
+- Delete Deal
+- Assign Deal
+- Reassign Deal
+- Update Deal Stage
+- Update Deal Value
+- Update Probability
+- Search Deals
+- Filter Deals
+- Sort Deals
+- Pagination
+- Export Deals
+- Add Notes
+- Track Deal History
+
+KANBAN PIPELINE:
+
+Build a modern drag-and-drop Kanban board.
+
+Each column represents a deal stage.
+
+Each deal card must show:
+
+- Deal Title
+- Company Name
+- Deal Value
+- Assigned Sales Executive
+- Expected Closing Date
+- Priority
+- Probability
+
+Use dnd-kit.
+
+When a deal moves:
+1. Validate authorization.
+2. Update backend.
+3. Persist changes in MongoDB.
+4. Record stage transition history.
+5. Refresh dashboard statistics.
+6. Show notification.
+
+==================================================
+11. EMPLOYEE MANAGEMENT
+==================================================
+
+Build an employee management module for Admin and HR.
+
+Employee fields:
+
+- Employee ID
+- First Name
+- Last Name
+- Email
+- Mobile
+- Profile Image
+- Department
+- Designation
+- Reporting Manager
+- Joining Date
+- Employment Type
+- Employment Status
+- Assigned Role
+- Address
+- Emergency Contact
+
+Features:
+- Add Employee
+- View Employee
+- Edit Employee
+- Delete Employee
+- Activate Employee
+- Deactivate Employee
+- Search Employees
+- Filter Employees
+- Assign CRM Account
+- View Employee Profile
+
+Keep employee profiles separate from authentication credentials.
+
+==================================================
+12. SALES ACTIVITIES AND FOLLOW-UPS
+==================================================
+
+Create a complete activity tracking module.
+
+Activity types:
+
+- Phone Call
+- Email
+- WhatsApp
+- Meeting
+- Demo
+- Follow-up
+- Customer Visit
+- Internal Note
+- Task
+
+Features:
+
+- Add Activity
+- Edit Activity
+- View Activity
+- Delete Activity
+- Assign Activity
+- Link to Lead
+- Link to Deal
+- Schedule Follow-up
+- Set Reminder
+- Mark Completed
+- Track Overdue Activities
+- View Activity Timeline
+
+Provide calendar and list views.
+
+==================================================
+13. SALES TARGET MANAGEMENT
+==================================================
+
+Create sales target management.
+
+Admin can configure:
+- Company targets
+- Monthly targets
+- Quarterly targets
+- Yearly targets
+- Individual employee targets
+- Team targets
+
+Display:
+
+- Target Amount
+- Achieved Amount
+- Remaining Amount
+- Achievement Percentage
+- Progress Bar
+- Performance Ranking
+
+Calculate achieved revenue from eligible closed-won deals.
+
+==================================================
+14. ANALYTICS AND REPORTS
+==================================================
+
+Create a separate Analytics & Reports module.
+
+Reports:
+
+- Lead Generation Report
+- Lead Conversion Report
+- Lead Source Report
+- Deal Performance Report
+- Revenue Report
+- Sales Executive Report
+- Monthly Sales Report
+- Quarterly Sales Report
+- Yearly Sales Report
+- Lost Deal Report
+- Sales Target Report
+
+Filters:
+- Date Range
+- Employee
+- Manager
+- Lead Source
+- Lead Status
+- Deal Stage
+
+Export:
+- CSV
+- Printable reports
+
+All analytics must respect user permissions.
+
+==================================================
+15. REUSABLE FRONTEND COMPONENTS
+==================================================
+
+Create a reusable component architecture.
+
+UI COMPONENTS:
+
+- Button
+- Input
+- Select
+- Textarea
+- Checkbox
+- Radio
+- Badge
+- Avatar
+- Modal
+- Confirmation Dialog
+- Drawer
+- Dropdown
+- Tooltip
+- Tabs
+- Pagination
+- Search Input
+- Date Picker
+- Date Range Picker
+- Data Table
+- Empty State
+- Error State
+- Loading Spinner
+- Skeleton Loader
+
+DASHBOARD COMPONENTS:
+
+- StatCard
+- MetricCard
+- ChartCard
+- LineChart
+- BarChart
+- DonutChart
+- AreaChart
+- PipelineChart
+- PerformanceChart
+- ActivityFeed
+- RecentLeads
+- RecentDeals
+- TopPerformers
+
+CRM COMPONENTS:
+
+- LeadForm
+- LeadTable
+- LeadDetails
+- LeadFilters
+- LeadStatusBadge
+- DealForm
+- DealTable
+- DealCard
+- DealKanban
+- DealStageBadge
+- EmployeeForm
+- EmployeeTable
+- ActivityForm
+- FollowUpCalendar
+
+LAYOUT COMPONENTS:
+
+- Sidebar
+- Header
+- MainLayout
+- AuthLayout
+- Breadcrumb
+- PageHeader
+- UserProfile
+- NotificationPanel
+- ThemeToggle
+
+Every component should have a single clear responsibility.
+
+Use shared hooks, reusable forms, typed props, and centralized services.
+
+Avoid duplicate UI and business logic.
+
+==================================================
+16. PREMIUM UI/UX DESIGN
+==================================================
+
+Build an attractive, modern enterprise SaaS design.
+
+Design inspiration:
+- Linear
+- Attio
+- HubSpot
+- Salesforce
+- Modern analytics platforms
+
+COLOR SYSTEM:
+
+Primary: #635BDB
+Secondary: #7C3AED
+Background: #F8FAFC
+Surface: #FFFFFF
+Text: #172033
+Muted: #64748B
+Border: #E2E8F0
+Success: #16A34A
+Warning: #F59E0B
+Danger: #EF4444
+
+DESIGN REQUIREMENTS:
+
+- Professional sidebar.
+- Attractive KPI cards.
+- Modern typography.
+- Beautiful chart cards.
+- Clean data tables.
+- Consistent spacing.
+- Rounded corners.
+- Subtle shadows.
+- Smooth animations.
+- Modern forms.
+- Interactive dropdowns.
+- Elegant modals.
+- Consistent status badges.
+- Light mode.
+- Dark mode.
+
+Avoid excessive gradients and visual clutter.
+
+==================================================
+17. FULL RESPONSIVE DESIGN INCLUDING TV SCREENS
+==================================================
+
+Support:
+
+- 320px mobile.
+- 375px mobile.
+- 425px mobile.
+- Tablets.
+- 768px.
+- 1024px.
+- 1280px.
+- 1440px.
+- 1920x1080 Full HD.
+- 2K displays.
+- 4K displays.
+- Large Smart TVs.
+- Ultra-wide monitors.
+
+MOBILE:
+- Drawer sidebar.
+- Single-column cards.
+- Touch-friendly buttons.
+- Responsive forms.
+- Mobile-friendly table alternatives.
+- Stacked charts.
+
+TABLET:
+- Collapsible sidebar.
+- Two-column cards.
+- Adaptive charts.
+- Responsive tables.
+
+DESKTOP:
+- Full sidebar.
+- Multi-column dashboard.
+- Advanced tables.
+- Multiple charts.
+
+LARGE TV:
+- Larger readable KPI cards.
+- Larger chart labels.
+- Multi-column layouts.
+- Effective screen utilization.
+- Support 16:9 layouts.
+- Optimize for 1920x1080 and 3840x2160.
+- Avoid excessively stretched tables.
+- Avoid excessive whitespace.
+- Maintain readability from viewing distance.
+
+Do not simply stretch the desktop UI. Use responsive grid layouts and suitable maximum content widths.
+
+==================================================
+18. BACKEND API ARCHITECTURE
+==================================================
+
+Base URL: /api/v1
+
+AUTHENTICATION:
+
+POST /auth/login
+POST /auth/register
+POST /auth/logout
+POST /auth/refresh
+POST /auth/forgot-password
+POST /auth/reset-password
+GET /auth/me
+
+USERS:
+
+GET /users
+POST /users
+GET /users/:id
+PATCH /users/:id
+DELETE /users/:id
+PATCH /users/:id/role
+PATCH /users/:id/status
+
+LEADS:
+
+GET /leads
+POST /leads
+GET /leads/:id
+PATCH /leads/:id
+DELETE /leads/:id
+POST /leads/bulk-delete
+POST /leads/:id/convert
+GET /leads/:id/activities
+GET /leads/export
+
+DEALS:
+
+GET /deals
+POST /deals
+GET /deals/:id
+PATCH /deals/:id
+DELETE /deals/:id
+PATCH /deals/:id/stage
+GET /deals/export
+
+EMPLOYEES:
+
+GET /employees
+POST /employees
+GET /employees/:id
+PATCH /employees/:id
+DELETE /employees/:id
+
+ACTIVITIES:
+
+GET /activities
+POST /activities
+GET /activities/:id
+PATCH /activities/:id
+DELETE /activities/:id
+
+DASHBOARD:
+
+GET /dashboard/overview
+GET /dashboard/sales-performance
+GET /dashboard/leads-overview
+GET /dashboard/deals-overview
+GET /dashboard/revenue
+GET /dashboard/employee-performance
+GET /dashboard/lead-sources
+
+REPORTS:
+
+GET /reports/leads
+GET /reports/deals
+GET /reports/revenue
+GET /reports/sales-performance
+
+TARGETS:
+
+GET /targets
+POST /targets
+PATCH /targets/:id
+DELETE /targets/:id
+
+Implement pagination, search, sorting, date filters, and authorization on all relevant endpoints.
+
+==================================================
+19. DATABASE MODELS
+==================================================
+
+Create separate Mongoose models:
+
+1. User
+2. Employee
+3. Lead
+4. Deal
+5. Activity
+6. FollowUp
+7. Notification
+8. Role
+9. Permission
+10. SalesTarget
+11. AuditLog
+12. RefreshToken
+
+Requirements:
+
+- Proper ObjectId relationships.
+- Schema validation.
+- Unique indexes.
+- Query indexes.
+- Timestamps.
+- Soft deletion where appropriate.
+- Audit metadata.
+- Historical status changes.
+- Ownership tracking.
+- Assignment tracking.
+- Transaction support for critical operations.
+
+Use one centralized company database.
+
+Do not introduce tenantId or tenant isolation unless there is a genuine future requirement.
+
+==================================================
+20. SECURITY
+==================================================
+
+Implement:
+
+- bcrypt password hashing.
+- Secure JWT authentication.
+- Refresh token rotation.
+- HttpOnly cookies.
+- CSRF protection where applicable.
+- Helmet.
+- Rate limiting.
+- Login attempt protection.
+- Input validation.
+- MongoDB query sanitization.
+- XSS protection.
+- Strict CORS.
+- Resource ownership checks.
+- RBAC middleware.
+- Permission middleware.
+- Secure file uploads.
+- Environment variable protection.
+- Audit logging.
+- Safe error handling.
+
+Prevent:
+
+- IDOR.
+- Privilege escalation.
+- Mass assignment.
+- Unauthorized record access.
+- Unauthorized role changes.
+- Sensitive information exposure.
+
+Never expose passwords, token secrets, or private employee data.
+
+==================================================
+21. NOTIFICATIONS AND AUDIT LOGS
+==================================================
+
+Notifications:
+
+- Lead assigned.
+- Lead reassigned.
+- Deal assigned.
+- Deal stage changed.
+- Upcoming follow-up.
+- Overdue follow-up.
+- Target achieved.
+- Important activity.
+
+Implement unread counts, mark-as-read, and notification history.
+
+Audit logs must capture:
+- User ID.
+- Action.
+- Module.
+- Record ID.
+- Previous value where appropriate.
+- New value where appropriate.
+- Timestamp.
+- Relevant request metadata.
+
+==================================================
+22. ENVIRONMENT CONFIGURATION
+==================================================
+
+Frontend .env.example:
+
+VITE_API_BASE_URL=http://localhost:5000/api/v1
+
+Backend .env.example:
+
+PORT=5000
+NODE_ENV=development
+MONGODB_URI=
+JWT_ACCESS_SECRET=
+JWT_REFRESH_SECRET=
+ACCESS_TOKEN_EXPIRES_IN=
+REFRESH_TOKEN_EXPIRES_IN=
+CLIENT_URL=http://localhost:5173
+COOKIE_DOMAIN=
+SMTP_HOST=
+SMTP_PORT=
+SMTP_USER=
+SMTP_PASS=
+
+Never commit real secrets.
+
+==================================================
+23. TESTING
+==================================================
+
+Test:
+
+- Authentication.
+- Registration.
+- Login.
+- Logout.
+- Refresh tokens.
+- Role permissions.
+- Record ownership.
+- Lead CRUD.
+- Deal CRUD.
+- Deal pipeline.
+- Employee CRUD.
+- Activities.
+- Follow-ups.
+- Dashboard calculations.
+- Percentage calculations.
+- Target calculations.
+- Reports.
+- API validation.
+- Security.
+
+Use Vitest, React Testing Library, and Supertest.
+
+==================================================
+24. DEVELOPMENT PHASES
+==================================================
+
+Follow this implementation order.
+
+PHASE 1: Project architecture and setup.
+
+PHASE 2: MongoDB connection and models.
+
+PHASE 3: Authentication and RBAC.
+
+PHASE 4: Frontend design system and reusable components.
+
+PHASE 5: Application layouts and navigation.
+
+PHASE 6: Leads management.
+
+PHASE 7: Deals management.
+
+PHASE 8: Kanban sales pipeline.
+
+PHASE 9: Employee management.
+
+PHASE 10: Activities and follow-ups.
+
+PHASE 11: Dashboard APIs and analytics.
+
+PHASE 12: Charts and percentage calculations.
+
+PHASE 13: Sales targets and reports.
+
+PHASE 14: Notifications and audit logs.
+
+PHASE 15: Security and performance optimization.
+
+PHASE 16: Testing and final documentation.
+
+Complete and test each phase before continuing.
+
+==================================================
+25. FINAL ACCEPTANCE CRITERIA
+==================================================
+
+The application must be fully functional.
+
+- Independent frontend and backend.
+- React TypeScript frontend.
+- Node.js JavaScript backend.
+- MongoDB persistence.
+- Secure authentication.
+- Admin role.
+- Manager role.
+- Sales Executive role.
+- HR role.
+- Role-specific dashboards.
+- Leads CRUD.
+- Deals CRUD.
+- Kanban pipeline.
+- Employee management.
+- Activities and follow-ups.
+- Real-time database-driven analytics.
+- Correct percentage calculations.
+- Search and filters.
+- Server-side pagination.
+- CSV import/export.
+- Sales targets.
+- Notifications.
+- Audit logs.
+- Reusable components.
+- Light and dark themes.
+- Mobile responsive.
+- Tablet responsive.
+- Desktop responsive.
+- Full HD and 4K responsive.
+- No broken buttons.
+- No dummy production data.
+- No unfinished placeholder modules.
+- Complete setup documentation.
+- API documentation.
+
+==================================================
+26. FINAL EXECUTION INSTRUCTIONS
+==================================================
+
+Before coding:
+
+1. Inspect the repository.
+2. Identify existing project files.
+3. Prepare the architecture.
+4. Create an implementation checklist.
+5. Identify dependencies and integrations.
+
+During development:
+
+1. Create frontend and backend independently.
+2. Implement actual APIs.
+3. Connect MongoDB.
+4. Build reusable components.
+5. Integrate frontend with backend.
+6. Verify role permissions.
+7. Test every CRUD operation.
+8. Verify all chart calculations.
+9. Test all screen sizes.
+10. Fix errors before marking a module complete.
+
+Do not skip features.
+
+Do not create fake functionality.
+
+Do not claim that an API works without testing it.
+
+Do not put backend code in frontend or frontend code in backend.
+
+FINAL OBJECTIVE:
+
+Deliver a complete, secure, modern, attractive, responsive Internal Company Sales CRM that centralizes company leads, deals, sales team operations, employee management, sales targets, and business analytics in one professional application.
+
+The finished application must be suitable for actual daily use by our company's Admin, Managers, Sales Executives, and HR team.

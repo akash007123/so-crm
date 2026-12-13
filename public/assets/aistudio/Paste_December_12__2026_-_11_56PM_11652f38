@@ -1,0 +1,942 @@
+# MASTER DEVELOPMENT PROMPT
+## Deeply Analyze Existing Frontend & Build a Complete Production-Ready Backend Using Node.js, Express.js & MongoDB
+
+### 1. Role & Responsibilities
+
+Act as a Senior Full-Stack Software Architect, Frontend Codebase Analyst, Node.js Backend Engineer, MongoDB Database Architect, API Designer, Security Engineer, and Production DevOps Engineer.
+
+Your task is to deeply analyze my existing frontend application, understand its complete architecture and functionality, and then develop a fully functional, production-ready backend that integrates seamlessly with the existing frontend.
+
+**This is an existing frontend project. Do not start by building a new frontend or replacing the current design.**
+
+First understand what already exists. Then implement the backend according to the actual frontend requirements.
+
+The frontend and backend must remain completely separate projects in separate folders.
+
+---
+
+### 2. Mandatory Project Structure
+
+Maintain strict separation between the frontend and backend.
+
+The final project structure must follow this pattern:
+
+```text
+project-root/
+│
+├── frontend/
+│   ├── public/
+│   ├── src/
+│   │   ├── assets/
+│   │   ├── components/
+│   │   ├── pages/
+│   │   ├── layouts/
+│   │   ├── hooks/
+│   │   ├── context/
+│   │   ├── redux/
+│   │   ├── services/
+│   │   ├── routes/
+│   │   ├── utils/
+│   │   ├── types/
+│   │   ├── constants/
+│   │   └── styles/
+│   ├── package.json
+│   ├── .env.example
+│   └── README.md
+│
+├── backend/
+│   ├── src/
+│   │   ├── config/
+│   │   ├── controllers/
+│   │   ├── models/
+│   │   ├── routes/
+│   │   ├── middleware/
+│   │   ├── services/
+│   │   ├── validators/
+│   │   ├── utils/
+│   │   ├── constants/
+│   │   ├── jobs/
+│   │   ├── uploads/
+│   │   └── app.js
+│   ├── tests/
+│   ├── scripts/
+│   ├── package.json
+│   ├── server.js
+│   ├── .env.example
+│   └── README.md
+│
+└── README.md
+```
+
+**Strict separation rules:**
+
+- All React, TypeScript, CSS, Tailwind, frontend assets, frontend components, and frontend configuration must remain inside `frontend/`.
+- All Node.js, Express.js, JavaScript backend code, Mongoose models, API routes, controllers, middleware, backend services, database configuration, and backend configuration must remain inside `backend/`.
+- Do not create backend files inside `frontend/`.
+- Do not create frontend files inside `backend/`.
+- Each folder must have its own `package.json` and dependencies.
+- Each application must have its own environment configuration.
+- The frontend must communicate with the backend exclusively through HTTP APIs.
+- Do not use Docker.
+- Do not merge both projects into one application.
+- Do not move or rename existing frontend files unnecessarily.
+
+---
+
+### 3. PHASE 1 — Deep Frontend Codebase Analysis (Mandatory First Step)
+
+Before writing any backend code, perform a comprehensive audit of the entire existing frontend.
+
+Do not skip this phase.
+
+Do not make assumptions based on screenshots, filenames, or a few components. Inspect the actual source code and trace how the application works.
+
+#### A. Analyze the complete frontend architecture
+
+Inspect:
+
+- Project structure and folder organization.
+- React application entry points.
+- Main application component.
+- React Router configuration.
+- All routes and nested routes.
+- Protected routes and authentication guards.
+- Layouts and page wrappers.
+- Global state management.
+- Redux Toolkit slices and stores, if present.
+- Context providers.
+- Custom hooks.
+- Utility functions.
+- Constants and configuration files.
+- API service files.
+- Existing HTTP clients and interceptors.
+- Environment variables.
+- Form handling and validation.
+- Error boundaries.
+- Loading and empty states.
+
+Understand how all these elements connect.
+
+#### B. Analyze every page and section
+
+Open and inspect every frontend page, including nested pages and sub-sections.
+
+For each page, identify:
+
+1. Page name and route.
+2. Purpose and business functionality.
+3. Components used.
+4. Data displayed.
+5. Data submitted.
+6. User interactions.
+7. Form fields and validation rules.
+8. Filters, sorting, and pagination.
+9. CRUD operations.
+10. Required backend endpoints.
+11. Required database collections.
+12. Role-based access requirements.
+13. Loading, success, and error states.
+
+Do not ignore pages that appear incomplete or hidden behind navigation.
+
+#### C. Analyze every reusable component
+
+Inspect the complete component library.
+
+Identify:
+
+- Buttons and button variants.
+- Inputs and text fields.
+- Select and dropdown components.
+- Search components.
+- Date pickers.
+- Modals and dialogs.
+- Drawers and side panels.
+- Tables and data grids.
+- Pagination.
+- Tabs and accordions.
+- Cards and metric cards.
+- Charts and visualizations.
+- Forms and validation components.
+- File upload components.
+- Image upload components.
+- Rich text editors.
+- Notification components.
+- Toast messages.
+- Dropdown menus.
+- Navigation components.
+- Sidebar and header.
+- Reusable page layouts.
+- Skeleton loaders.
+- Empty states.
+- Error states.
+
+Understand which components are reusable and how they receive data.
+
+Do not recreate existing components or introduce duplicate UI functionality.
+
+#### D. Analyze all forms and input fields
+
+Inspect every form individually.
+
+For each form, document:
+
+- All input fields.
+- Field types.
+- Required and optional fields.
+- Default values.
+- Validation rules.
+- Dropdown options.
+- Dependent fields.
+- File upload requirements.
+- Submission handlers.
+- Success and failure behavior.
+- Data relationships.
+- Expected API request and response.
+
+Ensure backend validation matches the frontend's actual form requirements.
+
+#### E. Analyze all charts and dashboards
+
+Inspect every dashboard and chart.
+
+Identify:
+
+- KPI cards.
+- Line charts.
+- Bar charts.
+- Donut and pie charts.
+- Area charts.
+- Tables and summary widgets.
+- Date-range filters.
+- Category filters.
+- Status-based visualizations.
+- Percentage calculations.
+- Aggregation requirements.
+
+Determine the exact database fields and aggregation pipelines required to generate each visualization from real data.
+
+Do not use hardcoded chart data in the final implementation.
+
+#### F. Analyze frontend authentication and permissions
+
+Inspect:
+
+- Login and registration pages.
+- Password reset pages.
+- User profile.
+- Role-based menus.
+- Protected routes.
+- Permission checks.
+- Session handling.
+- Token handling.
+- Logout behavior.
+- User-specific data filtering.
+
+Identify the authentication and authorization behavior expected by the frontend.
+
+#### G. Identify incomplete or disconnected functionality
+
+Find:
+
+- Buttons without functionality.
+- Forms that do not save data.
+- Components using hardcoded arrays.
+- Mock API responses.
+- Static dashboard metrics.
+- Fake chart data.
+- Local-only CRUD operations.
+- Missing API integrations.
+- Broken filters.
+- Incomplete search.
+- Non-persistent drag-and-drop operations.
+- Missing pagination.
+- Incomplete notification functionality.
+- Components expecting API data but not receiving it.
+
+Create an implementation checklist for all these items.
+
+**Important:** Preserve the current frontend design and business workflows. Do not redesign the application just because the backend implementation requires changes.
+
+---
+
+### 4. PHASE 2 — Create a Complete Frontend Analysis Document
+
+After completing the inspection, create:
+
+`frontend-analysis.md`
+
+This document must contain:
+
+1. Existing project architecture.
+2. Complete route inventory.
+3. Complete page and section inventory.
+4. Reusable component inventory.
+5. Component dependencies.
+6. All forms and their fields.
+7. All frontend data models.
+8. Existing API integrations.
+9. Required API integrations.
+10. Authentication and authorization requirements.
+11. Dashboard and chart requirements.
+12. CRUD operation inventory.
+13. File upload requirements.
+14. Database relationship requirements.
+15. Existing mock and hardcoded data.
+16. Missing or incomplete functionality.
+17. Backend implementation checklist.
+
+Also create:
+
+`backend-api-mapping.md`
+
+This document must map every frontend page, component, and action to its required backend endpoint.
+
+Example:
+
+| Frontend section | Operation | Backend endpoint | Database model |
+|---|---|---|---|
+| Login | Authenticate | POST /api/v1/auth/login | User |
+| Dashboard | Fetch metrics | GET /api/v1/dashboard/overview | Aggregated data |
+| Leads | Create lead | POST /api/v1/leads | Lead |
+| Leads | Fetch leads | GET /api/v1/leads | Lead |
+| Deals | Update deal | PATCH /api/v1/deals/:id | Deal |
+| Employees | Fetch employees | GET /api/v1/employees | Employee |
+
+These are examples only. Generate the actual mapping from the existing frontend.
+
+Do not start backend implementation until the frontend analysis is complete.
+
+---
+
+### 5. PHASE 3 — Backend Technology Stack
+
+Use the following technologies:
+
+| Technology | Purpose |
+|---|---|
+| Node.js | Backend runtime |
+| Express.js | REST API framework |
+| JavaScript ES Modules | Backend programming language |
+| MongoDB | Primary database |
+| Mongoose | Database modeling and queries |
+| JWT | Authentication |
+| bcrypt | Password hashing |
+| Zod or Joi | Request validation |
+| Helmet | Security headers |
+| CORS | Cross-origin configuration |
+| express-rate-limit | Rate limiting |
+| cookie-parser | Cookie handling |
+| Multer | File uploads where required |
+| Nodemailer | Email functionality where required |
+| Morgan or Pino | Request and application logging |
+
+Use stable, compatible package versions.
+
+Use JavaScript for the backend. Do not convert backend files to TypeScript.
+
+---
+
+### 6. PHASE 4 — Design the Database According to the Existing Frontend
+
+Build database models based on the actual application requirements discovered during analysis.
+
+Do not blindly create generic collections.
+
+For every frontend feature, determine:
+
+- What data it needs.
+- Where that data originates.
+- Which collection stores it.
+- Which relationships exist.
+- How the data is created and updated.
+- Which user owns or can access the data.
+- Which fields require indexing.
+- Which fields require validation.
+
+#### Database implementation requirements
+
+- Use Mongoose schemas.
+- Define appropriate data types.
+- Add required-field validation.
+- Add enums where appropriate.
+- Use ObjectId references for relationships.
+- Add timestamps.
+- Create indexes for frequently searched fields.
+- Add compound indexes where useful.
+- Prevent duplicate records where required.
+- Use pagination for large datasets.
+- Use aggregation pipelines for analytical queries.
+- Use transactions for operations that require atomicity.
+- Use soft deletion where business requirements justify it.
+- Avoid unnecessary duplication of data.
+- Maintain data consistency.
+
+Create a database relationship document:
+
+`database-schema.md`
+
+Include collections, fields, types, references, indexes, and relationship explanations.
+
+---
+
+### 7. PHASE 5 — Build the Complete Backend Architecture
+
+Implement the backend using a modular MVC/service architecture.
+
+Responsibilities:
+
+**Models**
+- Mongoose schemas and database relationships.
+
+**Controllers**
+- Handle HTTP requests and responses.
+- Keep controllers lightweight.
+
+**Routes**
+- Define REST API endpoints.
+- Apply authentication and permission middleware.
+
+**Services**
+- Implement business logic.
+- Handle complex workflows.
+- Keep reusable business logic outside controllers.
+
+**Middleware**
+- Authentication.
+- Authorization.
+- Request validation.
+- Error handling.
+- File upload validation.
+- Request logging.
+- Rate limiting.
+
+**Validators**
+- Validate request bodies, query parameters, and route parameters.
+
+**Config**
+- Database connection.
+- Environment configuration.
+- Email configuration.
+- Upload configuration.
+
+**Utils**
+- API response helpers.
+- Pagination.
+- Error classes.
+- Token utilities.
+- Date utilities.
+- Common formatting and helper functions.
+
+Avoid putting all business logic into one controller or one route file.
+
+---
+
+### 8. PHASE 6 — Authentication & Authorization
+
+Implement authentication according to the existing frontend behavior.
+
+Required functionality, where applicable:
+
+- User login.
+- Admin-controlled registration or invitation.
+- Password hashing.
+- Access token generation.
+- Refresh token handling and rotation.
+- Logout.
+- Forgot password.
+- Reset password.
+- Change password.
+- Get current authenticated user.
+- Session revocation.
+- Account activation and deactivation.
+- Login history.
+
+Security requirements:
+
+- Never store plain-text passwords.
+- Use bcrypt with an appropriate work factor.
+- Use secure token handling.
+- Prefer HttpOnly, Secure, SameSite cookies for browser-based refresh sessions.
+- Protect cookie-based authentication against CSRF where applicable.
+- Do not expose secrets in API responses.
+- Never trust a role supplied by the frontend.
+- Never allow users to update their own privileged role through ordinary profile endpoints.
+
+Implement role and permission checks on the backend, not just in the frontend.
+
+Use the actual roles and permission structure discovered during analysis.
+
+---
+
+### 9. PHASE 7 — Implement Every Required API
+
+Build all APIs needed by the existing frontend.
+
+Do not implement only the main dashboard or a few CRUD endpoints.
+
+For each frontend feature, implement all required operations, such as:
+
+- Create.
+- Read.
+- Update.
+- Delete.
+- Search.
+- Filter.
+- Sort.
+- Pagination.
+- Bulk operations where required.
+- Status changes.
+- Assignment and reassignment.
+- File uploads.
+- History and activity tracking.
+- Reporting and analytics.
+
+Use a consistent REST API structure:
+
+`/api/v1/`
+
+Example:
+
+```text
+/api/v1/auth
+/api/v1/users
+/api/v1/dashboard
+/api/v1/leads
+/api/v1/deals
+/api/v1/employees
+/api/v1/activities
+/api/v1/notifications
+/api/v1/reports
+```
+
+These are examples. Actual routes must be derived from the frontend analysis.
+
+#### API response consistency
+
+Use a consistent JSON response format.
+
+Success:
+
+```json
+{
+  "success": true,
+  "message": "Data fetched successfully",
+  "data": {},
+  "pagination": {
+    "page": 1,
+    "limit": 10,
+    "total": 100,
+    "totalPages": 10
+  }
+}
+```
+
+Error:
+
+```json
+{
+  "success": false,
+  "message": "Validation failed",
+  "errors": []
+}
+```
+
+Use suitable HTTP status codes.
+
+Never return stack traces, database credentials, passwords, or internal secrets to clients.
+
+---
+
+### 10. PHASE 8 — Connect Every Frontend Feature to Real APIs
+
+After backend implementation, integrate the frontend with the backend.
+
+**The existing frontend must remain the primary source of UI and user experience.**
+
+Requirements:
+
+- Replace mock data with actual API responses.
+- Replace hardcoded dashboard metrics with backend analytics.
+- Connect every form to the appropriate API.
+- Connect every CRUD action.
+- Connect all filters, search, sorting, and pagination.
+- Connect charts to actual database aggregations.
+- Connect file upload components to upload APIs.
+- Connect notifications to real notification records.
+- Connect authentication to secure backend sessions.
+- Connect user and role permissions.
+- Connect status changes and assignment actions.
+- Persist all changes in MongoDB.
+
+Use the existing API service architecture where possible.
+
+If the frontend already uses Redux Toolkit and RTK Query, integrate APIs into that architecture instead of creating a second state management system.
+
+Use centralized API configuration and consistent error handling.
+
+Do not add direct MongoDB access or database logic to the frontend.
+
+Do not bypass backend APIs using browser storage as the permanent database.
+
+---
+
+### 11. PHASE 9 — Dashboard & Analytics
+
+Implement all dashboard metrics and charts discovered during frontend analysis.
+
+All metrics must be calculated from actual MongoDB records.
+
+Requirements:
+
+- Use MongoDB aggregation pipelines where appropriate.
+- Support date-range filtering.
+- Support role-specific data access.
+- Avoid loading every record into Node.js just to calculate totals.
+- Optimize expensive queries.
+- Handle empty datasets.
+- Handle missing and null values.
+- Avoid division-by-zero errors.
+- Ensure all percentages and totals are mathematically correct.
+
+The API response must match the frontend chart component's expected structure.
+
+Do not change the visual chart design just to accommodate a poorly designed API response. Adapt the backend response where practical.
+
+---
+
+### 12. PHASE 10 — Security & Data Protection
+
+Implement production-grade security.
+
+Mandatory:
+
+- JWT authentication.
+- Backend RBAC and permission validation.
+- Request schema validation.
+- Secure password hashing.
+- Rate limiting.
+- Helmet.
+- Strict CORS allowlist.
+- MongoDB query sanitization.
+- Protection against NoSQL injection.
+- Protection against mass assignment.
+- Secure file upload validation.
+- File size restrictions.
+- Safe error responses.
+- Secure environment variables.
+- Ownership and access checks.
+- Audit logging for important operations.
+- Protection against IDOR and privilege escalation.
+- Input normalization where appropriate.
+
+Do not trust frontend validation as a security boundary.
+
+Do not expose sensitive employee, customer, or company information to unauthorized users.
+
+---
+
+### 13. PHASE 11 — Performance & Scalability
+
+Optimize the application for real-world company usage.
+
+Implement:
+
+- Database indexes.
+- Efficient Mongoose queries.
+- Lean queries for read-heavy endpoints where appropriate.
+- Pagination.
+- Selective field projection.
+- Aggregation pipelines.
+- Avoid unnecessary populate operations.
+- Avoid N+1 query patterns.
+- Response compression where appropriate.
+- Caching only where it is safe and useful.
+- Efficient file handling.
+- Appropriate database connection pooling.
+- Structured logging.
+- Graceful shutdown.
+- Health-check endpoints.
+
+Do not introduce unnecessary infrastructure or complexity.
+
+Do not add Redis or other external infrastructure unless the actual requirements justify it.
+
+---
+
+### 14. PHASE 12 — Error Handling & Logging
+
+Create centralized error handling.
+
+Handle:
+
+- Validation errors.
+- Authentication errors.
+- Authorization errors.
+- Duplicate key errors.
+- Invalid ObjectIds.
+- Missing records.
+- Database connection errors.
+- File upload errors.
+- Unexpected server errors.
+
+Use consistent error responses.
+
+Log useful diagnostic information without logging passwords, tokens, or sensitive personal data.
+
+Add:
+
+- Request logging.
+- Error logging.
+- Database connection logging.
+- Application startup logging.
+- Health checks.
+
+---
+
+### 15. PHASE 13 — Testing & Verification
+
+Do not assume that an endpoint works simply because the code compiles.
+
+Test the complete application.
+
+#### Backend testing
+
+Use suitable tools such as:
+
+- Jest or Vitest.
+- Supertest.
+- MongoDB test database.
+
+Test:
+
+- Database connectivity.
+- Authentication.
+- Registration permissions.
+- Token refresh and logout.
+- RBAC.
+- CRUD operations.
+- Validation.
+- Search and filters.
+- Sorting and pagination.
+- File uploads.
+- Dashboard calculations.
+- Ownership restrictions.
+- Error handling.
+- Unauthorized access attempts.
+
+#### Frontend integration testing
+
+Verify:
+
+- Every page loads.
+- Every required API is connected.
+- Forms submit successfully.
+- Data persists after refreshing the page.
+- Editing updates the correct record.
+- Deleting removes or archives the correct record.
+- Filters and pagination work.
+- Dashboard charts show real data.
+- Authentication redirects correctly.
+- Role-based access works.
+- Loading and error states work.
+- No console errors.
+- No broken API requests.
+
+Test all important user workflows from beginning to end.
+
+---
+
+### 16. PHASE 14 — Environment & Configuration
+
+Create separate environment files.
+
+**Frontend `.env.example`**
+
+```env
+VITE_API_BASE_URL=http://localhost:5000/api/v1
+```
+
+**Backend `.env.example`**
+
+```env
+NODE_ENV=development
+PORT=5000
+
+MONGODB_URI=mongodb://127.0.0.1:27017/company_crm
+
+CLIENT_URL=http://localhost:5173
+
+JWT_ACCESS_SECRET=replace_with_secure_random_secret
+JWT_REFRESH_SECRET=replace_with_secure_random_secret
+
+ACCESS_TOKEN_EXPIRES_IN=15m
+REFRESH_TOKEN_EXPIRES_IN=7d
+
+COOKIE_SECURE=false
+COOKIE_SAME_SITE=lax
+
+SMTP_HOST=
+SMTP_PORT=
+SMTP_USER=
+SMTP_PASSWORD=
+SMTP_FROM=
+```
+
+Adjust environment variables according to actual implementation.
+
+Never commit real credentials or production secrets.
+
+Ensure frontend and backend can run independently.
+
+---
+
+### 17. PHASE 15 — Documentation
+
+Create complete documentation.
+
+Required files:
+
+- `frontend-analysis.md`
+- `backend-api-mapping.md`
+- `database-schema.md`
+- `backend/README.md`
+- `frontend/README.md`
+- Root `README.md`
+
+Document:
+
+- Architecture.
+- Folder structure.
+- Installation.
+- Environment configuration.
+- Database setup.
+- API endpoints.
+- Authentication.
+- Roles and permissions.
+- File uploads.
+- Testing.
+- Development commands.
+- Production deployment.
+- Troubleshooting.
+
+Include example requests and responses for important endpoints.
+
+---
+
+### 18. PHASE 16 — Execution Strategy
+
+Follow this exact implementation order:
+
+**Phase 1:** Inspect the entire existing frontend.
+
+**Phase 2:** Analyze every route, page, section, component, form, chart, and interaction.
+
+**Phase 3:** Create `frontend-analysis.md`.
+
+**Phase 4:** Create `backend-api-mapping.md`.
+
+**Phase 5:** Design the database and create `database-schema.md`.
+
+**Phase 6:** Create the separate `backend/` project.
+
+**Phase 7:** Configure Express, MongoDB, environment variables, logging, and error handling.
+
+**Phase 8:** Implement database models and relationships.
+
+**Phase 9:** Implement authentication, sessions, and permissions.
+
+**Phase 10:** Implement all required APIs and business logic.
+
+**Phase 11:** Implement analytics and dashboard APIs.
+
+**Phase 12:** Test backend endpoints and security.
+
+**Phase 13:** Connect the existing frontend to the backend.
+
+**Phase 14:** Replace mock data and incomplete functionality with real API integration.
+
+**Phase 15:** Test complete user workflows and responsive frontend behavior.
+
+**Phase 16:** Optimize, document, and prepare for deployment.
+
+Do not skip phases or claim a phase is complete without verification.
+
+---
+
+### 19. Critical Development Rules
+
+These rules are mandatory:
+
+1. First understand the complete existing frontend.
+2. Do not start backend development before frontend analysis.
+3. Do not create a new frontend from scratch.
+4. Do not redesign the existing UI unnecessarily.
+5. Do not remove existing frontend features.
+6. Do not break existing routes or workflows.
+7. Do not create duplicate components or duplicate functionality.
+8. Do not use fake or hardcoded production data.
+9. Do not create mock APIs as final implementations.
+10. Do not leave buttons or forms disconnected.
+11. Do not skip any existing frontend page or section.
+12. Do not create backend files inside `frontend/`.
+13. Do not create frontend files inside `backend/`.
+14. Keep both applications independently installable and runnable.
+15. Use JavaScript for backend development.
+16. Use MongoDB and Mongoose for persistent storage.
+17. Implement real authentication and backend permissions.
+18. Validate all incoming requests.
+19. Preserve existing business logic and data.
+20. Never delete existing records or collections without explicit authorization.
+21. Do not change existing database structures without checking compatibility and migration requirements.
+22. Never overwrite existing environment files or secrets.
+23. Do not use Docker.
+24. Do not mark incomplete functionality as completed.
+25. Verify all important workflows before final delivery.
+
+---
+
+### 20. Final Acceptance Criteria
+
+The project will be considered complete only when:
+
+- [ ] Every existing frontend route and page has been analyzed.
+- [ ] Every section and reusable component has been inspected.
+- [ ] All forms and interactions have been documented.
+- [ ] All frontend data requirements have been mapped.
+- [ ] Database schema and relationships are documented.
+- [ ] Backend is fully implemented in the separate `backend/` folder.
+- [ ] Frontend remains in the separate `frontend/` folder.
+- [ ] No frontend code exists inside the backend project.
+- [ ] No backend code exists inside the frontend project.
+- [ ] MongoDB connection works.
+- [ ] Authentication works.
+- [ ] Backend permissions work.
+- [ ] All required CRUD operations work.
+- [ ] All required frontend APIs are implemented.
+- [ ] Dashboard metrics use real database records.
+- [ ] Charts use real analytics data.
+- [ ] Search, filters, and pagination work.
+- [ ] File uploads work where required.
+- [ ] Data persists after refresh and re-login.
+- [ ] Frontend and backend communicate successfully.
+- [ ] Security and validation tests pass.
+- [ ] No critical console errors or API failures remain.
+- [ ] Both applications can run independently.
+- [ ] Documentation is complete.
+
+### 21. Final Instruction
+
+Start by inspecting the existing project and understanding its complete frontend architecture.
+
+Do not immediately start writing backend code.
+
+First produce a detailed understanding of the frontend, including every route, page, section, reusable component, form, chart, API dependency, and business workflow.
+
+Then design the database, map every frontend requirement to an API, and build the complete backend using Node.js, Express.js, JavaScript, MongoDB, and Mongoose.
+
+Finally, integrate the backend with the existing frontend and test the complete application.
+
+**The most important requirement: Keep `frontend/` and `backend/` completely separate. Both must remain independent applications, connected only through secure REST APIs. Preserve the existing frontend design, functionality, business logic, and data. Build the backend around the actual application—not around assumptions.**
+
+Do not stop after producing an architecture document. Continue through implementation, integration, testing, and documentation.
