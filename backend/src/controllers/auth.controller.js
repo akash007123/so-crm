@@ -1,5 +1,5 @@
 import { env } from '../config/env.js';
-import { Invitation, LoginHistory, RefreshToken, User } from '../models/index.js';
+import { Employee, Invitation, LoginHistory, RefreshToken, User } from '../models/index.js';
 import { getRolePermissions } from '../middleware/auth.middleware.js';
 import { writeAuditLog } from '../services/audit.service.js';
 import { sendSuccess } from '../utils/apiResponse.js';
@@ -301,57 +301,91 @@ export const changePassword = asyncHandler(async (req, res) => {
 });
 
 export const getMe = asyncHandler(async (req, res) => {
-  let assignableUsers = [];
+  let userDocs = [];
 
   if (req.user.role === 'Admin') {
-    const docs = await User.find({
+    userDocs = await User.find({
       status: 'active',
       role: { $in: ['Admin', 'Manager', 'Sales Executive'] },
     })
       .sort({ first_name: 1 })
-      .select('first_name last_name role department manager_id avatar_color')
+      .select('first_name last_name email role status department designation manager_id avatar_color')
       .lean();
-
-    assignableUsers = docs.map((u) => ({
-      id: String(u._id),
-      first_name: u.first_name,
-      last_name: u.last_name,
-      role: u.role,
-      department: u.department,
-      manager_id: u.manager_id ? String(u.manager_id) : null,
-      avatar_color: u.avatar_color,
-    }));
+  } else if (req.user.role === 'HR' && req.user.permissions.includes('leads:assign')) {
+    userDocs = await User.find({
+      status: 'active',
+      role: 'Sales Executive',
+    })
+      .sort({ first_name: 1 })
+      .select('first_name last_name email role status department designation manager_id avatar_color')
+      .lean();
   } else if (req.user.role === 'Manager') {
-    const docs = await User.find({
+    userDocs = await User.find({
       status: 'active',
       $or: [{ _id: req.user._id }, { manager_id: req.user._id }],
     })
       .sort({ first_name: 1 })
-      .select('first_name last_name role department manager_id avatar_color')
+      .select('first_name last_name email role status department designation manager_id avatar_color')
       .lean();
-
-    assignableUsers = docs.map((u) => ({
-      id: String(u._id),
-      first_name: u.first_name,
-      last_name: u.last_name,
-      role: u.role,
-      department: u.department,
-      manager_id: u.manager_id ? String(u.manager_id) : null,
-      avatar_color: u.avatar_color,
-    }));
   } else if (req.user.role === 'Sales Executive') {
-    assignableUsers = [
+    userDocs = [
       {
-        id: req.user.id,
+        _id: req.user._id,
         first_name: req.user.first_name,
         last_name: req.user.last_name,
+        email: req.user.email,
         role: req.user.role,
+        status: req.user.status,
         department: req.user.department,
+        designation: req.user.designation,
         manager_id: req.user.manager_id,
         avatar_color: req.user.avatar_color,
       },
     ];
   }
+
+  const empDocs =
+    userDocs.length > 0
+      ? await Employee.find({
+          $or: [
+            { user_id: { $in: userDocs.map((u) => u._id) } },
+            { email: { $in: userDocs.map((u) => String(u.email || '').toLowerCase()).filter(Boolean) } },
+          ],
+        })
+          .select('employee_code user_id email department designation employment_status')
+          .lean()
+      : [];
+
+  const empByUserId = new Map();
+  const empByEmail = new Map();
+  for (const emp of empDocs) {
+    if (emp.user_id) empByUserId.set(String(emp.user_id), emp);
+    if (emp.email) empByEmail.set(String(emp.email).toLowerCase(), emp);
+  }
+
+  const assignableUsers = userDocs
+    .map((u) => {
+      const emp =
+        empByUserId.get(String(u._id)) ||
+        empByEmail.get(String(u.email || '').toLowerCase()) ||
+        null;
+      return {
+        id: String(u._id),
+        employee_id: emp ? String(emp._id) : null,
+        employee_code: emp?.employee_code || `EMP-${String(u._id).slice(-4).toUpperCase()}`,
+        first_name: u.first_name,
+        last_name: u.last_name,
+        email: u.email || '',
+        role: u.role,
+        department: emp?.department || u.department || 'Sales',
+        designation: emp?.designation || u.designation || u.role,
+        status: u.status || 'active',
+        employment_status: emp?.employment_status || 'Active',
+        manager_id: u.manager_id ? String(u.manager_id) : null,
+        avatar_color: u.avatar_color || '#635BDB',
+      };
+    })
+    .filter((u) => u.employment_status !== 'Inactive');
 
   return sendSuccess(res, {
     user: serializeSafeUser(req.user, req.user.permissions),

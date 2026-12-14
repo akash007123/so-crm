@@ -29,7 +29,7 @@ export const SCORING_FIELD_META: Record<
   }
 > = {
   estimated_budget: {
-    label: 'Estimated Budget (USD)',
+    label: 'Estimated Budget (INR)',
     type: 'number',
     placeholder: '100000',
     hint: 'Numeric deal budget value (e.g., 50000 or 100000).',
@@ -139,7 +139,12 @@ export function formatRuleCondition(field: string, operator: string, value: stri
     return `${fieldLabel} ${opLabel}`;
   }
   if (field === 'estimated_budget' && value && !Number.isNaN(Number(value))) {
-    return `${fieldLabel} ${opLabel} $${Number(value).toLocaleString()}`;
+    const formatted = new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency: 'INR',
+      maximumFractionDigits: 2,
+    }).format(Number(value));
+    return `${fieldLabel} ${opLabel} ${formatted}`;
   }
   return `${fieldLabel} ${opLabel} "${value}"`;
 }

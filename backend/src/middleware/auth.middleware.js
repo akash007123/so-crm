@@ -105,5 +105,35 @@ export async function canAccessScopedRecord(user, record) {
     );
   }
 
-  return assignedTo === user.id || createdBy === user.id;
+  // Sales Executive: strict ownership by current assignee only
+  return assignedTo === user.id;
+}
+
+export async function canAccessLeadRecord(user, lead) {
+  if (!user || !lead) return false;
+  if (user.role === 'Admin') return true;
+  if (user.role === 'HR') {
+    return (
+      user.permissions.includes('leads:read') || user.permissions.includes('leads:assign')
+    );
+  }
+
+  const assignedTo = lead.assigned_to ? String(lead.assigned_to._id || lead.assigned_to) : null;
+  const assignedManager = lead.assigned_manager
+    ? String(lead.assigned_manager._id || lead.assigned_manager)
+    : null;
+  const createdBy = lead.created_by ? String(lead.created_by._id || lead.created_by) : null;
+
+  if (user.role === 'Manager') {
+    const teamIds = await getTeamUserIds(user.id);
+    return (
+      assignedTo === null ||
+      assignedManager === user.id ||
+      teamIds.includes(assignedTo) ||
+      createdBy === user.id
+    );
+  }
+
+  // Sales Executive: strictly assigned leads only (never unassigned or other reps' leads)
+  return assignedTo !== null && assignedTo === user.id;
 }

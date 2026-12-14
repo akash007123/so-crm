@@ -3,6 +3,7 @@ import { Deal, DealStageHistory, User } from '../../../models/index.js';
 import { getTeamUserIds } from '../../../middleware/auth.middleware.js';
 import { DEAL_STAGES } from '../../../constants/scoring.js';
 import { safePct } from '../../dashboard.service.js';
+import { formatINR } from '../../../utils/currency.js';
 
 function escapeRegex(value) {
   return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -42,7 +43,7 @@ function formatDealSummary(deal) {
     company_name: deal.company_name,
     contact_person: deal.contact_person,
     deal_value: deal.deal_value || 0,
-    currency: deal.currency || 'USD',
+    currency: deal.currency || 'INR',
     pipeline_stage: deal.pipeline_stage,
     deal_status: deal.deal_status,
     health_status: deal.health_status,
@@ -67,7 +68,7 @@ export function dealToSourceCard(deal) {
     title: `${deal.deal_title} — ${deal.company_name}`,
     subtitle: `${deal.pipeline_stage} • ${owner} • ${deal.health_status || deal.deal_status}`,
     status: deal.deal_status || '',
-    metric: `${deal.currency || 'USD'} ${Number(deal.deal_value || 0).toLocaleString()}`,
+    metric: formatINR(deal.deal_value || 0),
     route: '/app/deals',
     searchQuery: deal.deal_code || deal.company_name || '',
   };

@@ -278,10 +278,10 @@ function formatRelativeDay(iso?: string) {
 const PAGE_DISPLAY_LABELS: Record<PageId, string> = {
   dashboard: 'Dashboard',
   leads: 'Leads',
+  'lead-assignments': 'Lead Assignments',
   emails: 'Email Templates',
   deals: 'Deals',
   pipeline: 'Sales Pipeline',
-  employees: 'Employees',
   activities: 'Activities',
   analytics: 'Analytics',
   targets: 'Sales Targets',

@@ -85,6 +85,9 @@ export const DEFAULT_ROLE_PERMISSIONS = {
   ],
   HR: [
     'dashboard:hr',
+    'leads:read',
+    'leads:assign',
+    'leads:export',
     'employees:read',
     'employees:create',
     'employees:update',

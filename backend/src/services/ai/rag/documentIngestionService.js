@@ -260,7 +260,7 @@ export async function syncDealKnowledge(deal, { forceReembed = false } = {}) {
 
   const content = [
     `Deal ${deal.deal_code}: ${deal.deal_title} (${deal.company_name}).`,
-    `Stage: ${deal.pipeline_stage}, Status: ${deal.deal_status}, Health: ${deal.health_status}, Value: ${deal.currency || 'USD'} ${deal.deal_value}.`,
+    `Stage: ${deal.pipeline_stage}, Status: ${deal.deal_status}, Health: ${deal.health_status}, Value: ${deal.currency || 'INR'} ${deal.deal_value}.`,
     deal.product_service ? `Product/Service: ${deal.product_service}.` : '',
     deal.description ? `Description: ${deal.description}` : '',
     noteLines.length > 0 ? `Notes:\n${noteLines.join('\n')}` : '',

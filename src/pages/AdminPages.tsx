@@ -774,14 +774,14 @@ export function CrmSettingsPage() {
               <div>
                 <label className={CRM_LABEL}>Default Currency</label>
                 <select
-                  value={settings.default_currency || 'USD'}
+                  value={settings.default_currency || 'INR'}
                   onChange={(e) => setSettings({ ...settings, default_currency: e.target.value })}
                   className={`${CRM_SELECT} w-full`}
                 >
+                  <option value="INR">INR (₹)</option>
                   <option value="USD">USD ($)</option>
                   <option value="EUR">EUR (€)</option>
                   <option value="GBP">GBP (£)</option>
-                  <option value="INR">INR (₹)</option>
                 </select>
               </div>
               <div>

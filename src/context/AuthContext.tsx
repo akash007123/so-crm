@@ -87,9 +87,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         },
         false
       );
+      if (!data?.accessToken || !data?.user) {
+        throw new Error('Sign in response was incomplete. Please try again.');
+      }
       setAccessToken(data.accessToken);
       setUser(data.user);
-      await refreshProfile();
+      setLoading(false);
+      try {
+        await refreshProfile();
+      } catch {
+        // Keep authenticated session from /auth/login even if secondary profile enrichment fails
+      }
     },
     [refreshProfile]
   );

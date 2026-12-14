@@ -21,7 +21,7 @@ const dealSchema = new mongoose.Schema(
     company_name: { type: String, required: true, trim: true, maxlength: 140 },
     contact_person: { type: String, required: true, trim: true, maxlength: 120 },
     deal_value: { type: Number, required: true, min: 0, default: 0 },
-    currency: { type: String, default: 'USD', trim: true },
+    currency: { type: String, default: 'INR', trim: true },
     pipeline_stage: { type: String, enum: DEAL_STAGES, default: 'Qualification' },
     deal_status: { type: String, enum: ['Open', 'Won', 'Lost'], default: 'Open' },
     health_status: {
@@ -47,6 +47,12 @@ const dealSchema = new mongoose.Schema(
 
 dealSchema.index({ is_deleted: 1, assigned_to: 1, pipeline_stage: 1 });
 dealSchema.index({ is_deleted: 1, deal_status: 1, closed_at: -1 });
-dealSchema.index({ lead_id: 1 });
+dealSchema.index(
+  { lead_id: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { lead_id: { $type: 'objectId' }, is_deleted: false },
+  }
+);
 
 export const Deal = mongoose.models.Deal || mongoose.model('Deal', dealSchema);

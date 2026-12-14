@@ -69,6 +69,14 @@ const NAV_GROUPS: NavGroup[] = [
         perm: 'leads:read',
       },
       {
+        id: 'lead-assignments',
+        label: 'Lead Assignments',
+        icon: Users,
+        iconColor: 'text-teal-600 dark:text-teal-400',
+        iconBg: 'bg-teal-500/12 dark:bg-teal-400/15',
+        perm: 'leads:assign',
+      },
+      {
         id: 'deals',
         label: 'Deals',
         icon: Briefcase,
@@ -99,14 +107,6 @@ const NAV_GROUPS: NavGroup[] = [
         iconColor: 'text-violet-600 dark:text-violet-400',
         iconBg: 'bg-violet-500/12 dark:bg-violet-400/15',
         perm: 'leads:read',
-      },
-      {
-        id: 'employees',
-        label: 'Employees',
-        icon: Users,
-        iconColor: 'text-teal-600 dark:text-teal-400',
-        iconBg: 'bg-teal-500/12 dark:bg-teal-400/15',
-        perm: 'employees:read',
       },
     ],
   },
@@ -180,10 +180,10 @@ const NAV_GROUPS: NavGroup[] = [
 const PAGE_LABELS: Record<PageId, { title: string; group: string }> = {
   dashboard: { title: 'Home Dashboard', group: 'CRM' },
   leads: { title: 'Leads', group: 'CRM Modules' },
+  'lead-assignments': { title: 'Lead Assignments', group: 'CRM Modules' },
   emails: { title: 'Emails & Templates', group: 'CRM Modules' },
   deals: { title: 'Deals', group: 'CRM Modules' },
   pipeline: { title: 'Sales Pipeline', group: 'CRM Modules' },
-  employees: { title: 'Employees', group: 'CRM Modules' },
   activities: { title: 'Activities & Tasks', group: 'CRM Modules' },
   analytics: { title: 'Analytics & Reports', group: 'Insights' },
   targets: { title: 'Sales Targets', group: 'Insights' },
@@ -207,7 +207,7 @@ export function CrmLayout({
   onNavigate: (page: PageId) => void;
   globalSearch: string;
   onGlobalSearchChange: (q: string) => void;
-  onQuickAdd: (type: 'lead' | 'deal' | 'activity' | 'employee') => void;
+  onQuickAdd: (type: 'lead' | 'deal' | 'activity') => void;
   children: React.ReactNode;
 }) {
   const { user, theme, toggleTheme, logout, hasPermission } = useAuth();
@@ -293,8 +293,7 @@ export function CrmLayout({
   const canQuickAdd =
     hasPermission('leads:create') ||
     hasPermission('deals:create') ||
-    hasPermission('activities:create') ||
-    hasPermission('employees:create');
+    hasPermission('activities:create');
 
   const pageMeta = PAGE_LABELS[activePage] || { title: 'Workspace', group: 'CRM' };
 
@@ -535,10 +534,10 @@ export function CrmLayout({
               />
               <input
                 type="search"
-                aria-label="Search leads, deals, and employees"
+                aria-label="Search leads and deals"
                 value={globalSearch}
                 onChange={(e) => onGlobalSearchChange(e.target.value)}
-                placeholder="Search leads, deals, employees..."
+                placeholder="Search leads and deals..."
                 className="w-full h-9 pl-8.5 pr-7 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-[#635BDB]/35 focus:border-[#635BDB] transition-colors"
               />
               {globalSearch && (
@@ -618,20 +617,6 @@ export function CrmLayout({
                       >
                         <CalendarClock className="h-3.5 w-3.5 text-[#635BDB] dark:text-[#A5B4FC]" />
                         <span>Schedule Activity</span>
-                      </button>
-                    )}
-                    {hasPermission('employees:create') && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setQuickAddOpen(false);
-                          onQuickAdd('employee');
-                        }}
-                        className="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5"
-                      >
-                        <Users className="h-3.5 w-3.5 text-[#635BDB] dark:text-[#A5B4FC]" />
-                        <span>Add Employee</span>
                       </button>
                     )}
                   </div>

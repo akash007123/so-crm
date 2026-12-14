@@ -48,7 +48,7 @@ const SAMPLE_PREVIEW_VARS: Record<string, string> = {
   last_name: 'Vance',
   company_name: 'Helios Robotics',
   interested_service: 'Enterprise Fleet Telemetry',
-  estimated_budget: '$145,000',
+  estimated_budget: '₹1,45,000',
   sender_name: 'Alex Chen',
   sender_title: 'Senior Sales Executive',
 };

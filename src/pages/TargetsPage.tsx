@@ -263,7 +263,7 @@ export function TargetsPage() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className={CRM_LABEL}>Target Amount (USD) *</label>
+                  <label className={CRM_LABEL}>Target Amount (INR ₹) *</label>
                   <input
                     type="number"
                     min={1000}

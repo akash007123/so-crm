@@ -5,6 +5,7 @@ import { canAccessScopedRecord, getTeamUserIds } from '../middleware/auth.middle
 import { writeAuditLog } from '../services/audit.service.js';
 import { scoreSingleLead } from '../services/scoring.service.js';
 import { sendSuccess } from '../utils/apiResponse.js';
+import { formatINR } from '../utils/currency.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { escapeRegex } from '../utils/csv.js';
@@ -199,7 +200,7 @@ export const sendOrLogEmail = asyncHandler(async (req, res) => {
     company_name: lead.company_name || '',
     interested_service: lead.interested_service || 'our enterprise solution',
     estimated_budget: lead.estimated_budget
-      ? `$${Number(lead.estimated_budget).toLocaleString()}`
+      ? formatINR(lead.estimated_budget)
       : 'TBD',
     sender_name: `${user.first_name} ${user.last_name}`,
     sender_title: user.designation || user.role,

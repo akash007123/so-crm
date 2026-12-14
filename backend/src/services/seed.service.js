@@ -32,11 +32,11 @@ export async function seedDatabaseIfEmpty() {
 
   // 2. Seed CRM Settings
   const defaultSettings = {
-    company_name: 'Vantage Technologies Inc.',
-    default_currency: 'USD',
-    fiscal_year_start: 'January',
+    company_name: 'Sosapient Technologies',
+    default_currency: 'INR',
+    fiscal_year_start: 'April',
     tv_refresh_seconds: '30',
-    tv_display_title: 'Vantage Live Sales Floor Overview',
+    tv_display_title: 'Sosapient CRM Live Sales Floor Overview',
     require_invite_for_signup: 'true',
     duplicate_lead_check: 'true',
     scoring_enabled: 'true',
@@ -576,6 +576,114 @@ export async function seedDatabaseIfEmpty() {
       },
     ]);
 
+    // Seed two unassigned incoming leads so Admin/Manager/HR can immediately assign them
+    await Lead.insertMany([
+      {
+        lead_code: 'LD-3006',
+        first_name: 'Rohan',
+        last_name: 'Deshmukh',
+        company_name: 'Malwa Precision Auto Components',
+        email: 'rohan.deshmukh@malwaprecision.in',
+        phone: '+91 98260 44112',
+        industry: 'Manufacturing',
+        designation: 'VP Operations',
+        city: 'Indore',
+        state: 'Madhya Pradesh',
+        country: 'India',
+        lead_source: 'Website',
+        lead_status: 'New',
+        priority: 'High',
+        assigned_to: null,
+        assigned_manager: manager._id,
+        assigned_by: null,
+        assigned_at: null,
+        assignment_status: 'UNASSIGNED',
+        estimated_budget: 275000,
+        currency: 'INR',
+        interested_service: 'Dealer & B2B Sales CRM Rollout',
+        next_follow_up_date: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
+        description: 'Inbound inquiry from Indore plant team looking to centralize 18 field sales executives.',
+        created_by: admin._id,
+        updated_by: admin._id,
+      },
+      {
+        lead_code: 'LD-3007',
+        first_name: 'Ananya',
+        last_name: 'Kulkarni',
+        company_name: 'Narmada MedTech Solutions',
+        email: 'ananya.k@narmadamedtech.in',
+        phone: '+91 98272 88301',
+        industry: 'Healthcare',
+        designation: 'Head of Commercial Growth',
+        city: 'Bhopal',
+        state: 'Madhya Pradesh',
+        country: 'India',
+        lead_source: 'LinkedIn',
+        lead_status: 'New',
+        priority: 'Medium',
+        assigned_to: null,
+        assigned_manager: manager._id,
+        assigned_by: null,
+        assigned_at: null,
+        assignment_status: 'UNASSIGNED',
+        estimated_budget: 150000,
+        currency: 'INR',
+        interested_service: 'Multi-City Lead Tracking & Analytics',
+        next_follow_up_date: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10),
+        description: 'Hospital supply chain team requesting demo for Bhopal and Ujjain sales reps.',
+        created_by: admin._id,
+        updated_by: admin._id,
+      },
+    ]);
+
     await recalculateAllLeads();
+  }
+
+  // Safe, idempotent migration for existing databases (preserves all numeric values & records)
+  await Promise.all([
+    Lead.updateMany(
+      { $or: [{ currency: { $exists: false } }, { currency: '' }, { currency: null }] },
+      { $set: { currency: 'INR' } }
+    ),
+    Lead.updateMany(
+      {
+        assigned_to: { $ne: null },
+        $or: [
+          { assignment_status: { $exists: false } },
+          { assignment_status: null },
+          { assignment_status: 'UNASSIGNED' },
+        ],
+      },
+      { $set: { assignment_status: 'ASSIGNED' } }
+    ),
+    Lead.updateMany(
+      {
+        assigned_to: null,
+        $or: [{ assignment_status: { $exists: false } }, { assignment_status: null }],
+      },
+      { $set: { assignment_status: 'UNASSIGNED' } }
+    ),
+    RolePermission.updateOne(
+      { role: 'HR' },
+      { $addToSet: { permissions: { $each: ['leads:read', 'leads:assign', 'leads:export'] } } }
+    ),
+  ]);
+
+  const missingAssignedAt = await Lead.find({
+    assigned_to: { $ne: null },
+    $or: [{ assigned_at: null }, { assigned_at: { $exists: false } }],
+  })
+    .select('_id created_at')
+    .lean();
+
+  if (missingAssignedAt.length > 0) {
+    await Lead.bulkWrite(
+      missingAssignedAt.map((doc) => ({
+        updateOne: {
+          filter: { _id: doc._id },
+          update: { $set: { assigned_at: doc.created_at || new Date() } },
+        },
+      }))
+    );
   }
 }

@@ -3,6 +3,7 @@ import { Activity, EmailLog, Lead, LeadAssignmentHistory, User } from '../../../
 import { getTeamUserIds } from '../../../middleware/auth.middleware.js';
 import { LEAD_STATUSES, PRIORITIES } from '../../../constants/scoring.js';
 import { safePct } from '../../dashboard.service.js';
+import { formatINR } from '../../../utils/currency.js';
 
 function escapeRegex(value) {
   return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -28,7 +29,7 @@ export async function buildLeadScopeFilter(user) {
       ],
     };
   }
-  return { ...base, $or: [{ assigned_to: user._id }, { created_by: user._id }] };
+  return { ...base, assigned_to: user._id };
 }
 
 function formatLeadSummary(lead) {
@@ -73,7 +74,7 @@ export function leadToSourceCard(lead) {
     title: `${lead.first_name ? `${lead.first_name} ${lead.last_name}` : lead.full_name} — ${lead.company_name}`,
     subtitle: `${lead.assigned_to?.first_name ? `${lead.assigned_to.first_name} ${lead.assigned_to.last_name}` : lead.assigned_to || 'Unassigned'} • Score ${lead.lead_score ?? 0} (${lead.score_tier || 'Cold'})`,
     status: lead.lead_status || '',
-    metric: lead.estimated_budget ? `$${Number(lead.estimated_budget).toLocaleString()}` : lead.priority || '',
+    metric: lead.estimated_budget ? formatINR(lead.estimated_budget) : lead.priority || '',
     route: '/app/leads',
     searchQuery: lead.lead_code || lead.company_name || '',
   };

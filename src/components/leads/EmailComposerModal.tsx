@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, FileText, Inbox, Mail, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '../../api/client';
+import { formatINR } from '../../utils/currency';
 import { useAuth } from '../../context/AuthContext';
 import type { EmailTemplate, EmailTemplateCategory, Lead, LeadDetail } from '../../types/crm';
 import { Modal } from '../ui/Primitives';
@@ -144,7 +145,7 @@ export function EmailComposerModal({
       company_name: activeLead?.company_name || 'Acme Corp',
       interested_service: activeLead?.interested_service || 'our enterprise solution',
       estimated_budget: activeLead?.estimated_budget
-        ? `$${Number(activeLead.estimated_budget).toLocaleString()}`
+        ? formatINR(activeLead.estimated_budget)
         : 'TBD',
       sender_name: user ? `${user.first_name} ${user.last_name}` : 'Sales Team',
       sender_title: user?.designation || user?.role || 'Sales Executive',

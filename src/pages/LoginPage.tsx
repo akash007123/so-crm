@@ -78,6 +78,7 @@ export function LoginPage({
     try {
       await login(email.trim(), password, rememberMe);
       toast.success('Signed in to Sosapient CRM');
+      onNavigate?.('/app/dashboard');
     } catch (err: any) {
       setError(err?.message || 'Sign in failed.');
     } finally {
@@ -158,6 +159,7 @@ export function LoginPage({
     try {
       await login(acct.email, acct.pass, true);
       toast.success(`Signed in as ${acct.name} (${acct.role})`);
+      onNavigate?.('/app/dashboard');
     } catch (err: any) {
       setError(err?.message || 'Unable to sign in.');
     } finally {

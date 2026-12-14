@@ -25,10 +25,11 @@ export interface AiSourceCard {
 const ROUTE_TO_PAGE: Record<string, PageId> = {
   '/app/dashboard': 'dashboard',
   '/app/leads': 'leads',
+  '/app/lead-assignments': 'lead-assignments',
   '/app/deals': 'deals',
   '/app/pipeline': 'pipeline',
   '/app/activities': 'activities',
-  '/app/employees': 'employees',
+  '/app/employees': 'lead-assignments',
   '/app/analytics': 'analytics',
   '/app/targets': 'targets',
 };

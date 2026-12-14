@@ -658,10 +658,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: PageId) => vo
           null,
           <button
             type="button"
-            onClick={() => onNavigate('employees')}
+            onClick={() => onNavigate('lead-assignments')}
             className="text-xs font-medium text-[#635BDB] dark:text-[#A5B4FC] hover:underline"
           >
-            Open Directory
+            Lead Assignments
           </button>,
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">

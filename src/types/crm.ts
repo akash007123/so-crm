@@ -3,10 +3,10 @@ export type UserRole = 'Admin' | 'Manager' | 'Sales Executive' | 'HR';
 export type PageId =
   | 'dashboard'
   | 'leads'
+  | 'lead-assignments'
   | 'emails'
   | 'deals'
   | 'pipeline'
-  | 'employees'
   | 'activities'
   | 'analytics'
   | 'targets'
@@ -34,12 +34,46 @@ export interface AuthUser {
 
 export interface AssignableUser {
   id: string;
+  user_id?: string;
+  employee_id?: string | null;
+  employee_code?: string | null;
   first_name: string;
   last_name: string;
+  full_name?: string;
+  email?: string;
   role: UserRole;
   department: string;
+  designation?: string;
+  status?: 'active' | 'inactive' | 'pending';
+  employment_status?: string;
   manager_id: string | null;
   avatar_color: string;
+  assigned_lead_count?: number;
+  active_lead_count?: number;
+}
+
+export type LeadLabelColor =
+  | 'indigo'
+  | 'emerald'
+  | 'amber'
+  | 'rose'
+  | 'sky'
+  | 'violet'
+  | 'teal'
+  | 'orange'
+  | 'slate';
+
+export interface LeadLabel {
+  id?: string;
+  name: string;
+  color: LeadLabelColor;
+}
+
+export interface WorkspaceLeadLabel {
+  id: string;
+  name: string;
+  color: LeadLabelColor;
+  usage_count?: number;
 }
 
 export interface Lead {
@@ -63,16 +97,24 @@ export interface Lead {
   priority: 'Low' | 'Medium' | 'High' | 'Urgent';
   assigned_to: string | null;
   assigned_manager: string | null;
+  assigned_by?: string | null;
+  assigned_by_name?: string | null;
+  assigned_at?: string | null;
+  assignment_status?: 'UNASSIGNED' | 'ASSIGNED' | 'REASSIGNED';
   owner_name?: string;
   owner_color?: string;
   manager_name?: string;
   estimated_budget: number;
+  currency?: string;
   interested_service: string;
   expected_closing_date: string;
   description: string;
+  tags?: string[];
+  labels?: LeadLabel[];
   next_follow_up_date: string;
   customer_id: string | null;
   converted_deal_id: string | null;
+  converted_at?: string | null;
   lead_score?: number;
   score_tier?: ScoreTier;
   last_scored_at?: string;
@@ -129,7 +171,137 @@ export interface LeadAssignmentEntry {
   previous_owner_name: string | null;
   new_owner_name: string | null;
   reassigned_by_name: string | null;
+  action_type?: 'ASSIGNED' | 'REASSIGNED';
+  batch_id?: string | null;
   reason: string;
+  reassigned_at: string;
+}
+
+export interface BulkAssignResult {
+  batchId: string;
+  totalSelected: number;
+  assignedCount: number;
+  newlyAssignedCount: number;
+  reassignedCount: number;
+  reassignedLeadIds: string[];
+  newlyAssignedLeadIds: string[];
+  skippedSameOwnerCount: number;
+  failedCount: number;
+  invalidLeadIds: string[];
+  failedAssignments: Array<{ leadId: string; lead_code?: string; reason: string }>;
+  targetExecutive: {
+    id: string;
+    employee_code: string | null;
+    full_name: string;
+    department: string;
+    designation: string;
+  };
+}
+
+export interface AssignmentDashboardStats {
+  totalLeads: number;
+  assignedLeads: number;
+  unassignedLeads: number;
+  reassignedLeads: number;
+  totalSalesExecutives: number;
+  convertedLeads: number;
+  newLeads: number;
+  inProgressLeads: number;
+  lostLeads: number;
+  pendingFollowUps: number;
+  conversionRate: number;
+  totalLeadValue: number;
+  assignedLeadValue: number;
+  convertedDealValue: number;
+  currency: string;
+}
+
+export interface ExecutiveAssignmentSummary {
+  user_id: string;
+  employee_id: string | null;
+  employee_code: string;
+  full_name: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  department: string;
+  designation: string;
+  status: string;
+  employment_status: string;
+  avatar_color: string;
+  total_assigned: number;
+  new_leads: number;
+  contacted_leads: number;
+  qualified_leads: number;
+  in_progress_leads: number;
+  converted_leads: number;
+  lost_leads: number;
+  pending_follow_ups: number;
+  conversion_rate: number;
+  total_lead_value: number;
+  converted_deal_value: number;
+  follow_up_completion_rate: number;
+  avg_response_hours: number | null;
+  last_activity_at: string | null;
+  historical_assignments_received: number;
+  reassigned_away_count: number;
+}
+
+export interface EmployeeLeadItem {
+  id: string;
+  lead_code: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  company_name: string;
+  email: string;
+  phone: string;
+  lead_source: string;
+  lead_status: Lead['lead_status'];
+  priority: Lead['priority'];
+  lead_score?: number;
+  score_tier?: ScoreTier;
+  estimated_budget: number;
+  currency: string;
+  assignment_status: 'UNASSIGNED' | 'ASSIGNED' | 'REASSIGNED';
+  assigned_at: string;
+  assigned_by_name: string | null;
+  last_activity_at: string | null;
+  next_follow_up_date: string;
+  is_converted: boolean;
+  converted_deal: {
+    id: string;
+    deal_code: string;
+    deal_title: string;
+    deal_value: number;
+    pipeline_stage: string;
+    deal_status: string;
+  } | null;
+  created_at: string;
+}
+
+export interface AssignmentReportEntry {
+  id: string;
+  lead_id: string;
+  lead_code: string;
+  lead_name: string;
+  company_name: string;
+  lead_status: string;
+  lead_source: string;
+  estimated_budget: number;
+  previous_owner_id: string | null;
+  previous_owner_name: string | null;
+  new_owner_id: string | null;
+  new_owner_name: string;
+  new_owner_color: string;
+  reassigned_by_id: string | null;
+  reassigned_by_name: string;
+  reassigned_by_role: string;
+  action_type: 'ASSIGNED' | 'REASSIGNED';
+  current_assignment_status: 'UNASSIGNED' | 'ASSIGNED' | 'REASSIGNED';
+  is_current_owner: boolean;
+  reason: string;
+  batch_id: string | null;
   reassigned_at: string;
 }
 

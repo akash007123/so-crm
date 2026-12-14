@@ -34,8 +34,8 @@ const PipelinePage = lazy(() =>
 const EmailTemplatesPage = lazy(() =>
   import('./pages/EmailTemplatesPage').then((m) => ({ default: m.EmailTemplatesPage }))
 );
-const EmployeesPage = lazy(() =>
-  import('./pages/EmployeesPage').then((m) => ({ default: m.EmployeesPage }))
+const LeadAssignmentsPage = lazy(() =>
+  import('./pages/LeadAssignmentsPage').then((m) => ({ default: m.LeadAssignmentsPage }))
 );
 const ActivitiesPage = lazy(() =>
   import('./pages/ActivitiesPage').then((m) => ({ default: m.ActivitiesPage }))
@@ -68,10 +68,10 @@ const CrmSettingsPage = lazy(() =>
 const VALID_PAGE_IDS = new Set<PageId>([
   'dashboard',
   'leads',
+  'lead-assignments',
   'emails',
   'deals',
   'pipeline',
-  'employees',
   'activities',
   'analytics',
   'targets',
@@ -86,10 +86,10 @@ const VALID_PAGE_IDS = new Set<PageId>([
 const PAGE_TITLES: Record<PageId, string> = {
   dashboard: 'Dashboard',
   leads: 'Leads',
+  'lead-assignments': 'Lead Assignments',
   emails: 'Email Templates & History',
   deals: 'Deals',
   pipeline: 'Sales Pipeline',
-  employees: 'Employees',
   activities: 'Activities & Follow-ups',
   analytics: 'Analytics & Reports',
   targets: 'Sales Targets',
@@ -141,7 +141,6 @@ function CrmShell() {
     lead: 0,
     deal: 0,
     activity: 0,
-    employee: 0,
   });
 
   const navigate = useCallback((nextPath: string, replace = false) => {
@@ -177,10 +176,10 @@ function CrmShell() {
 
   // Redirect signed-in users away from /login into the CRM workspace
   useEffect(() => {
-    if (!loading && user && pathname === '/login') {
+    if (user && pathname === '/login') {
       navigate('/app/dashboard', true);
     }
-  }, [loading, user, pathname, navigate]);
+  }, [user, pathname, navigate]);
 
   // Redirect unauthenticated users requesting /app/* to /login
   useEffect(() => {
@@ -316,12 +315,11 @@ function CrmShell() {
     );
   }
 
-  const handleQuickAdd = (type: 'lead' | 'deal' | 'activity' | 'employee') => {
+  const handleQuickAdd = (type: 'lead' | 'deal' | 'activity') => {
     const targetPage: Record<typeof type, PageId> = {
       lead: 'leads',
       deal: 'deals',
       activity: 'activities',
-      employee: 'employees',
     };
     navigateAppPage(targetPage[type]);
     setCreateSignals((prev) => ({ ...prev, [type]: prev[type] + 1 }));
@@ -334,6 +332,12 @@ function CrmShell() {
       case 'leads':
         return hasPermission('leads:read') ? (
           <LeadsPage externalSearch={globalSearch} openCreateSignal={createSignals.lead} />
+        ) : (
+          <DashboardPage onNavigate={navigateAppPage} />
+        );
+      case 'lead-assignments':
+        return hasPermission('leads:assign') ? (
+          <LeadAssignmentsPage externalSearch={globalSearch} onNavigate={navigateAppPage} />
         ) : (
           <DashboardPage onNavigate={navigateAppPage} />
         );
@@ -352,12 +356,6 @@ function CrmShell() {
       case 'pipeline':
         return hasPermission('deals:read') ? (
           <PipelinePage onQuickAddDeal={() => handleQuickAdd('deal')} />
-        ) : (
-          <DashboardPage onNavigate={navigateAppPage} />
-        );
-      case 'employees':
-        return hasPermission('employees:read') ? (
-          <EmployeesPage externalSearch={globalSearch} openCreateSignal={createSignals.employee} />
         ) : (
           <DashboardPage onNavigate={navigateAppPage} />
         );

@@ -1,6 +1,23 @@
 import { z } from 'zod';
 import { DEAL_STAGES, LEAD_STATUSES, PRIORITIES } from '../constants/scoring.js';
 
+export const LEAD_LABEL_COLOR_VALUES = [
+  'indigo',
+  'emerald',
+  'amber',
+  'rose',
+  'sky',
+  'violet',
+  'teal',
+  'orange',
+  'slate',
+];
+
+export const leadLabelItemSchema = z.object({
+  name: z.string().trim().min(1, 'Label name is required.').max(40, 'Label name max 40 characters.'),
+  color: z.enum(LEAD_LABEL_COLOR_VALUES).optional().default('indigo'),
+});
+
 export const leadCreateSchema = z.object({
   first_name: z.string().trim().min(1, 'First name is required.').max(80),
   last_name: z.string().trim().min(1, 'Last name is required.').max(80),
@@ -11,7 +28,7 @@ export const leadCreateSchema = z.object({
   website: z.string().trim().max(200).optional().default(''),
   industry: z.string().trim().max(80).optional().default('Technology'),
   designation: z.string().trim().max(100).optional().default(''),
-  country: z.string().trim().max(80).optional().default('United States'),
+  country: z.string().trim().max(80).optional().default('India'),
   state: z.string().trim().max(80).optional().default(''),
   city: z.string().trim().max(80).optional().default(''),
   address: z.string().trim().max(240).optional().default(''),
@@ -20,11 +37,13 @@ export const leadCreateSchema = z.object({
   priority: z.enum(PRIORITIES).optional().default('Medium'),
   assigned_to: z.string().trim().optional().nullable(),
   estimated_budget: z.coerce.number().min(0).optional().default(0),
+  currency: z.enum(['INR', 'USD', 'EUR', 'GBP']).optional().default('INR'),
   interested_service: z.string().trim().max(140).optional().default(''),
   expected_closing_date: z.string().trim().max(30).optional().default(''),
   description: z.string().trim().max(2000).optional().default(''),
   next_follow_up_date: z.string().trim().max(30).optional().default(''),
   tags: z.array(z.string().trim().max(40)).max(20).optional().default([]),
+  labels: z.array(leadLabelItemSchema).max(20).optional(),
   allowDuplicate: z.boolean().optional(),
 });
 
@@ -33,6 +52,25 @@ export const leadUpdateSchema = leadCreateSchema
   .extend({
     reassign_reason: z.string().trim().max(300).optional(),
   });
+
+export const leadLabelCreateSchema = z.object({
+  name: z.string().trim().min(1, 'Label name is required.').max(40, 'Label name max 40 characters.'),
+  color: z.enum(LEAD_LABEL_COLOR_VALUES).default('indigo'),
+});
+
+export const leadLabelUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Label name is required.').max(40).optional(),
+    color: z.enum(LEAD_LABEL_COLOR_VALUES).optional(),
+  })
+  .refine((val) => val.name !== undefined || val.color !== undefined, {
+    message: 'Provide a label name or color to update.',
+  });
+
+export const leadTagsUpdateSchema = z.object({
+  labels: z.array(leadLabelItemSchema).max(20, 'Maximum 20 tags per lead.'),
+  saveToWorkspace: z.boolean().optional().default(true),
+});
 
 export const leadNoteSchema = z.object({
   text: z.string().trim().min(1, 'Note text is required.').max(2000),
@@ -47,6 +85,20 @@ export const leadConvertSchema = z.object({
 
 export const leadBulkDeleteSchema = z.object({
   ids: z.array(z.string().trim().min(1)).min(1, 'Select at least one lead.').max(200),
+});
+
+export const leadBulkAssignSchema = z.object({
+  leadIds: z
+    .array(z.string().trim().min(1))
+    .min(1, 'Select at least one lead to assign.')
+    .max(200, 'Maximum 200 leads can be assigned in a single batch.'),
+  assignedTo: z.string().trim().min(1, 'Select a target Sales Executive.'),
+  reason: z.string().trim().max(300).optional().default(''),
+});
+
+export const leadSingleAssignSchema = z.object({
+  assignedTo: z.string().trim().min(1, 'Select a target Sales Executive.'),
+  reason: z.string().trim().max(300).optional().default(''),
 });
 
 export const leadImportSchema = z.object({

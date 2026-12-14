@@ -1,17 +1,12 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
+import { formatINR, formatINRCompact } from '../../utils/currency';
+
+export { formatINR, formatINRCompact };
 
 export function formatCurrency(amount: number | null | undefined, compact = false): string {
-  const value = Number(amount || 0);
-  if (compact) {
-    if (Math.abs(value) >= 1_000_000) return `$${(value / 1_000_000).toFixed(2)}M`;
-    if (Math.abs(value) >= 1_000) return `$${(value / 1_000).toFixed(1)}k`;
-  }
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 0,
-  }).format(value);
+  if (compact) return formatINRCompact(amount);
+  return formatINR(amount);
 }
 
 export function formatShortDate(iso?: string | null): string {
@@ -99,6 +94,12 @@ export function StatusLabel({ status }: { status: string }) {
     Hot: { text: 'text-rose-700 dark:text-rose-400', dot: 'bg-rose-500' },
     Warm: { text: 'text-amber-700 dark:text-amber-400', dot: 'bg-amber-500' },
     Cold: { text: 'text-slate-500 dark:text-slate-400', dot: 'bg-slate-400' },
+    UNASSIGNED: { text: 'text-amber-700 dark:text-amber-400', dot: 'bg-amber-500' },
+    Unassigned: { text: 'text-amber-700 dark:text-amber-400', dot: 'bg-amber-500' },
+    ASSIGNED: { text: 'text-emerald-700 dark:text-emerald-400', dot: 'bg-emerald-500' },
+    Assigned: { text: 'text-emerald-700 dark:text-emerald-400', dot: 'bg-emerald-500' },
+    REASSIGNED: { text: 'text-[#635BDB] dark:text-[#A5B4FC]', dot: 'bg-[#635BDB] dark:bg-[#A5B4FC]' },
+    Reassigned: { text: 'text-[#635BDB] dark:text-[#A5B4FC]', dot: 'bg-[#635BDB] dark:bg-[#A5B4FC]' },
   };
 
   const style = map[status] || { text: 'text-slate-700 dark:text-slate-300', dot: 'bg-slate-400' };

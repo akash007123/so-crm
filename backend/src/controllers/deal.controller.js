@@ -4,6 +4,7 @@ import { Activity, Customer, Deal, DealStageHistory, User } from '../models/inde
 import { canAccessScopedRecord, getTeamUserIds } from '../middleware/auth.middleware.js';
 import { createNotification, writeAuditLog } from '../services/audit.service.js';
 import { sendSuccess } from '../utils/apiResponse.js';
+import { formatINR } from '../utils/currency.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { buildCsvDocument, escapeRegex } from '../utils/csv.js';
@@ -129,7 +130,7 @@ export const exportDealsCsv = asyncHandler(async (req, res) => {
     'Title',
     'Company',
     'Contact',
-    'Value (USD)',
+    'Value (INR)',
     'Stage',
     'Status',
     'Probability %',
@@ -153,7 +154,7 @@ export const exportDealsCsv = asyncHandler(async (req, res) => {
   ]);
 
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="vantage_deals.csv"');
+  res.setHeader('Content-Disposition', 'attachment; filename="sosapient_deals.csv"');
   return res.send(buildCsvDocument(headers, rows));
 });
 
@@ -305,7 +306,7 @@ export const updateDealStage = asyncHandler(async (req, res) => {
           createNotification({
             userId: uid,
             title: 'Deal Closed Won',
-            message: `${req.user.first_name} ${req.user.last_name} closed ${existing.deal_title} ($${Number(existing.deal_value).toLocaleString()}).`,
+            message: `${req.user.first_name} ${req.user.last_name} closed ${existing.deal_title} (${formatINR(existing.deal_value)}).`,
             type: 'success',
             entityType: 'deal',
             entityId: existing._id,

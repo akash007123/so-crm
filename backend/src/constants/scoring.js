@@ -88,17 +88,17 @@ export const ACTIVITY_TYPES = [
 
 export const DEFAULT_SCORING_RULES = [
   {
-    name: 'Enterprise Budget ($100k+)',
+    name: 'Enterprise Budget (₹1,00,000+)',
     category: 'Intent',
     field: 'estimated_budget',
     operator: 'gte',
     value: '100000',
     points: 25,
     is_active: true,
-    description: 'High-value enterprise opportunity with six-figure budget.',
+    description: 'High-value enterprise opportunity with ₹1,00,000+ budget.',
   },
   {
-    name: 'Mid-Market Budget ($40k+)',
+    name: 'Mid-Market Budget (₹40,000+)',
     category: 'Intent',
     field: 'estimated_budget',
     operator: 'gte',

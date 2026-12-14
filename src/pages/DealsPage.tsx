@@ -552,7 +552,7 @@ export function DealsPage({
                 />
               </div>
               <div>
-                <label className={CRM_LABEL}>Deal Value (USD) *</label>
+                <label className={CRM_LABEL}>Deal Value (INR ₹) *</label>
                 <input
                   type="number"
                   min={0}
