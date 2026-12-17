@@ -11,6 +11,7 @@ import {
 } from '../services/ai/intelligence/dealRiskService.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { scoreSingleLead } from '../services/scoring.service.js';
+import { evaluateAndDispatchTargetMilestones } from '../services/targetMilestoneAlert.service.js';
 import { formatINR } from '../utils/currency.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -265,6 +266,13 @@ export const createDeal = asyncHandler(async (req, res) => {
     await scoreSingleLead(created.lead_id).catch(() => {});
   }
 
+  if (dealStatus === 'Won') {
+    await evaluateAndDispatchTargetMilestones({
+      actor: user,
+      triggerSource: 'deal_created_won',
+    }).catch(() => {});
+  }
+
   return sendSuccess(res, created.toJSON(), { statusCode: 201 });
 });
 
@@ -375,6 +383,13 @@ export const updateDealStage = asyncHandler(async (req, res) => {
       targetRecord: existing,
       user: req.user,
     }).catch(() => {});
+
+    if (nextStatus === 'Won') {
+      await evaluateAndDispatchTargetMilestones({
+        actor: req.user,
+        triggerSource: 'deal_stage_won',
+      }).catch(() => {});
+    }
   }
 
   return sendSuccess(res, existing.toJSON());
@@ -443,6 +458,13 @@ export const updateDeal = asyncHandler(async (req, res) => {
 
   if (existing.lead_id && prevValue !== existing.deal_value) {
     await scoreSingleLead(existing.lead_id).catch(() => {});
+  }
+
+  if (existing.deal_status === 'Won' && (prevStage !== existing.pipeline_stage || prevValue !== existing.deal_value)) {
+    await evaluateAndDispatchTargetMilestones({
+      actor: req.user,
+      triggerSource: 'deal_updated_won',
+    }).catch(() => {});
   }
 
   return sendSuccess(res, existing.toJSON());

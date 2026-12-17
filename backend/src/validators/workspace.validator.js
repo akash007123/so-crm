@@ -45,6 +45,14 @@ export const targetCreateSchema = z.object({
   target_amount: z.coerce.number().positive(),
   assigned_user_id: z.string().trim().optional().nullable(),
   assigned_manager_id: z.string().trim().optional().nullable(),
+  milestone_alerts_enabled: z.boolean().optional(),
+  milestone_email_alerts_enabled: z.boolean().optional(),
+  milestone_thresholds: z
+    .array(z.coerce.number().int().min(1).max(200))
+    .min(1)
+    .max(8)
+    .optional(),
+  additional_alert_emails: z.array(z.string().trim().email()).max(20).optional(),
 });
 
 export const targetUpdateSchema = targetCreateSchema.partial().refine(

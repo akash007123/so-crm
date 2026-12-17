@@ -10,6 +10,7 @@ import {
 } from '../models/index.js';
 import { getTeamUserIds } from '../middleware/auth.middleware.js';
 import { serializeNotification } from './audit.service.js';
+import { evaluateAndDispatchTargetMilestones } from './targetMilestoneAlert.service.js';
 import { DEAL_STAGES, LEAD_STATUSES, STAGE_DEFAULT_PROB } from '../constants/scoring.js';
 
 export function safePct(numerator, denominator) {
@@ -991,6 +992,130 @@ export function buildTeamTargetProgress({
         };
       });
 
+      // Aggregate monthlyBreakdown into Quarterly and Annual breakdowns
+      const quarterBucketsMap = new Map();
+      const annualBucketsMap = new Map();
+
+      for (const m of monthlyBreakdown) {
+        const [yStr] = String(m.monthKey || '').split('-');
+        const y = Number(yStr) || referenceDate.getFullYear();
+        const shortYr = String(y).slice(-2);
+        const qKey = `${y}-${m.quarter}`;
+        const existingQ = quarterBucketsMap.get(qKey) || {
+          periodKey: qKey,
+          label: `${m.quarter} ${y}`,
+          shortLabel: `${m.quarter} '${shortYr}`,
+          quarter: m.quarter,
+          periodTarget: 0,
+          actualWon: 0,
+          weightedPipeline: 0,
+          unweightedPipeline: 0,
+          wonDealsCount: 0,
+          openDealsCount: 0,
+          cumulativeWon: 0,
+          cumulativeProjected: 0,
+          cumulativeTarget: 0,
+          crossedMilestones: [],
+          projectedMilestones: [],
+          isCurrentPeriod: false,
+          isFuturePeriod: true,
+        };
+        existingQ.periodTarget += m.monthlyTarget;
+        existingQ.actualWon += m.actualWon;
+        existingQ.weightedPipeline += m.weightedPipeline;
+        existingQ.unweightedPipeline += m.unweightedPipeline;
+        existingQ.wonDealsCount += m.wonDealsCount;
+        existingQ.openDealsCount += m.openDealsCount;
+        existingQ.cumulativeWon = m.cumulativeWon;
+        existingQ.cumulativeProjected = m.cumulativeProjected;
+        existingQ.cumulativeTarget = m.cumulativeTarget;
+        existingQ.crossedMilestones = Array.from(
+          new Set([...existingQ.crossedMilestones, ...(m.crossedMilestones || [])])
+        ).sort((a, b) => a - b);
+        existingQ.projectedMilestones = Array.from(
+          new Set([...existingQ.projectedMilestones, ...(m.projectedMilestones || [])])
+        ).sort((a, b) => a - b);
+        if (m.isCurrentMonth) existingQ.isCurrentPeriod = true;
+        if (!m.isFutureMonth) existingQ.isFuturePeriod = false;
+        quarterBucketsMap.set(qKey, existingQ);
+
+        const aKey = String(y);
+        const existingA = annualBucketsMap.get(aKey) || {
+          periodKey: aKey,
+          label: `FY ${y}`,
+          shortLabel: `FY '${shortYr}`,
+          quarter: `FY ${y}`,
+          periodTarget: 0,
+          actualWon: 0,
+          weightedPipeline: 0,
+          unweightedPipeline: 0,
+          wonDealsCount: 0,
+          openDealsCount: 0,
+          cumulativeWon: 0,
+          cumulativeProjected: 0,
+          cumulativeTarget: 0,
+          crossedMilestones: [],
+          projectedMilestones: [],
+          isCurrentPeriod: false,
+          isFuturePeriod: true,
+        };
+        existingA.periodTarget += m.monthlyTarget;
+        existingA.actualWon += m.actualWon;
+        existingA.weightedPipeline += m.weightedPipeline;
+        existingA.unweightedPipeline += m.unweightedPipeline;
+        existingA.wonDealsCount += m.wonDealsCount;
+        existingA.openDealsCount += m.openDealsCount;
+        existingA.cumulativeWon = m.cumulativeWon;
+        existingA.cumulativeProjected = m.cumulativeProjected;
+        existingA.cumulativeTarget = m.cumulativeTarget;
+        existingA.crossedMilestones = Array.from(
+          new Set([...existingA.crossedMilestones, ...(m.crossedMilestones || [])])
+        ).sort((a, b) => a - b);
+        existingA.projectedMilestones = Array.from(
+          new Set([...existingA.projectedMilestones, ...(m.projectedMilestones || [])])
+        ).sort((a, b) => a - b);
+        if (m.isCurrentMonth) existingA.isCurrentPeriod = true;
+        if (!m.isFutureMonth) existingA.isFuturePeriod = false;
+        annualBucketsMap.set(aKey, existingA);
+      }
+
+      const finalizePeriodBuckets = (map) =>
+        Array.from(map.values()).map((b) => {
+          const projectedTotal = b.actualWon + b.weightedPipeline;
+          return {
+            ...b,
+            projectedTotal,
+            periodAttainmentPct: safePct(b.actualWon, b.periodTarget),
+            periodProjectedPct: safePct(projectedTotal, b.periodTarget),
+            cumulativeAttainmentPct: safePct(b.cumulativeWon, targetAmount),
+            cumulativeProjectedPct: safePct(b.cumulativeProjected, targetAmount),
+            periodQuotaMet: b.periodTarget > 0 && b.actualWon >= b.periodTarget,
+          };
+        });
+
+      const quarterlyBreakdown = finalizePeriodBuckets(quarterBucketsMap);
+      const annualBreakdown = finalizePeriodBuckets(annualBucketsMap);
+
+      const configuredThresholds =
+        Array.isArray(t.milestone_thresholds) && t.milestone_thresholds.length > 0
+          ? Array.from(new Set(t.milestone_thresholds.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0))).sort((a, b) => a - b)
+          : [25, 50, 75, 100];
+
+      const milestoneDispatches = (Array.isArray(t.milestone_dispatches) ? t.milestone_dispatches : [])
+        .map((item) => ({
+          pct: Number(item.pct || 0),
+          achievedAmount: Number(item.achieved_amount || 0),
+          targetAmount: Number(item.target_amount || 0),
+          reachedAt: item.reached_at || null,
+          reachedMonthLabel: item.reached_month_label || '',
+          notificationsSent: Number(item.notifications_sent || 0),
+          emailsSent: Number(item.emails_sent || 0),
+          emailStatus: item.email_status || 'logged',
+          recipientEmails: Array.isArray(item.recipient_emails) ? item.recipient_emails : [],
+          triggeredByName: item.triggered_by_name || '',
+        }))
+        .sort((a, b) => b.pct - a.pct);
+
       const attainmentPct = safePct(achievedAmount, targetAmount);
       const projectedTotal = achievedAmount + weightedPipelineAmount;
       const projectedPct = safePct(projectedTotal, targetAmount);
@@ -1030,6 +1155,15 @@ export function buildTeamTargetProgress({
         status: classifyGoalStatus(attainmentPct, projectedPct, expectedPacePct, targetAmount),
         milestones,
         monthlyBreakdown,
+        quarterlyBreakdown,
+        annualBreakdown,
+        alertConfig: {
+          milestoneAlertsEnabled: t.milestone_alerts_enabled !== false,
+          milestoneEmailAlertsEnabled: t.milestone_email_alerts_enabled !== false,
+          milestoneThresholds: configuredThresholds,
+          additionalAlertEmails: Array.isArray(t.additional_alert_emails) ? t.additional_alert_emails : [],
+        },
+        milestoneDispatches,
       };
     })
     .sort((a, b) => {
@@ -1498,6 +1632,55 @@ export async function buildSalesDashboardData(user, requestedScope = '', range =
     teamMemberIdsByManager,
     scope: effectiveScope,
   });
+
+  // Auto-evaluate any goals that crossed milestone thresholds without a recorded dispatch yet
+  const pendingAlertTargetIds = teamTargetProgress.goals
+    .filter((g) => {
+      if (!g.alertConfig?.milestoneAlertsEnabled || g.targetAmount <= 0) return false;
+      const dispatchedSet = new Set((g.milestoneDispatches || []).map((d) => d.pct));
+      return (g.alertConfig.milestoneThresholds || [25, 50, 75, 100]).some(
+        (pct) => g.attainmentPct >= pct && !dispatchedSet.has(pct)
+      );
+    })
+    .map((g) => g.id);
+
+  if (pendingAlertTargetIds.length > 0) {
+    const syncRes = await evaluateAndDispatchTargetMilestones({
+      targetIds: pendingAlertTargetIds,
+      actor: user,
+      triggerSource: 'dashboard_sync',
+    }).catch(() => ({ dispatches: [] }));
+
+    if (syncRes?.dispatches?.length > 0) {
+      const updatedTargets = await SalesTarget.find({ _id: { $in: pendingAlertTargetIds } })
+        .select('milestone_dispatches')
+        .lean();
+      const dispatchesById = new Map(
+        updatedTargets.map((ut) => [
+          String(ut._id),
+          (ut.milestone_dispatches || [])
+            .map((item) => ({
+              pct: Number(item.pct || 0),
+              achievedAmount: Number(item.achieved_amount || 0),
+              targetAmount: Number(item.target_amount || 0),
+              reachedAt: item.reached_at || null,
+              reachedMonthLabel: item.reached_month_label || '',
+              notificationsSent: Number(item.notifications_sent || 0),
+              emailsSent: Number(item.emails_sent || 0),
+              emailStatus: item.email_status || 'logged',
+              recipientEmails: Array.isArray(item.recipient_emails) ? item.recipient_emails : [],
+              triggeredByName: item.triggered_by_name || '',
+            }))
+            .sort((a, b) => b.pct - a.pct),
+        ])
+      );
+      for (const g of teamTargetProgress.goals) {
+        if (dispatchesById.has(g.id)) {
+          g.milestoneDispatches = dispatchesById.get(g.id);
+        }
+      }
+    }
+  }
 
   let recentCrmActivities = [];
   if (user.role === 'Admin') {

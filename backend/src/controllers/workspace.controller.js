@@ -8,6 +8,7 @@ import {
 } from '../services/audit.service.js';
 import { emitUnreadSyncToUser } from '../services/notification.service.js';
 import { scoreSingleLead } from '../services/scoring.service.js';
+import { evaluateAndDispatchTargetMilestones } from '../services/targetMilestoneAlert.service.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -380,7 +381,16 @@ export const createTarget = asyncHandler(async (req, res) => {
     ipAddress: req.ip || '',
   });
 
-  return sendSuccess(res, created.toJSON(), { statusCode: 201 });
+  if (created.milestone_alerts_enabled !== false) {
+    await evaluateAndDispatchTargetMilestones({
+      targetIds: [created._id],
+      actor: req.user,
+      triggerSource: 'target_created',
+    }).catch(() => {});
+  }
+
+  const freshCreated = await SalesTarget.findById(created._id).lean();
+  return sendSuccess(res, { ...(freshCreated || created.toJSON()), id: String(created._id) }, { statusCode: 201 });
 });
 
 export const updateTarget = asyncHandler(async (req, res) => {
@@ -405,7 +415,19 @@ export const updateTarget = asyncHandler(async (req, res) => {
   const d = req.body;
   const previousAmount = existing.target_amount;
   const updateFields = {};
-  for (const key of ['title', 'scope', 'period', 'period_label', 'start_date', 'end_date', 'target_amount']) {
+  for (const key of [
+    'title',
+    'scope',
+    'period',
+    'period_label',
+    'start_date',
+    'end_date',
+    'target_amount',
+    'milestone_alerts_enabled',
+    'milestone_email_alerts_enabled',
+    'milestone_thresholds',
+    'additional_alert_emails',
+  ]) {
     if (d[key] !== undefined) updateFields[key] = d[key];
   }
   if (d.assigned_user_id !== undefined) {
@@ -422,8 +444,21 @@ export const updateTarget = asyncHandler(async (req, res) => {
   const updated = await SalesTarget.findByIdAndUpdate(
     existing._id,
     { $set: updateFields },
-    { new: true }
+    { returnDocument: 'after' }
   );
+
+  // If quota target increased, reset milestone dispatches that haven't been achieved under the new quota
+  if (d.target_amount !== undefined && Number(d.target_amount) > Number(previousAmount)) {
+    const dispatches = Array.isArray(updated?.milestone_dispatches) ? updated.milestone_dispatches : [];
+    const retained = dispatches.filter((item) => {
+      const achieved = Number(item.achieved_amount || 0);
+      const pctAtNewQuota = (achieved / Number(d.target_amount)) * 100;
+      return pctAtNewQuota >= Number(item.pct);
+    });
+    if (retained.length !== dispatches.length) {
+      await SalesTarget.updateOne({ _id: existing._id }, { $set: { milestone_dispatches: retained } });
+    }
+  }
 
   await writeAuditLog({
     userId: req.user._id,
@@ -437,7 +472,44 @@ export const updateTarget = asyncHandler(async (req, res) => {
     ipAddress: req.ip || '',
   });
 
-  return sendSuccess(res, updated.toJSON());
+  if (updated?.milestone_alerts_enabled !== false) {
+    await evaluateAndDispatchTargetMilestones({
+      targetIds: [existing._id],
+      actor: req.user,
+      triggerSource: 'target_updated',
+    }).catch(() => {});
+  }
+
+  const latest = await SalesTarget.findById(existing._id).lean();
+  return sendSuccess(res, { ...(latest || updated.toJSON()), id: String(existing._id) });
+});
+
+export const evaluateTargetMilestones = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError('Invalid target ID.', 400);
+  }
+  const existing = await SalesTarget.findById(req.params.id);
+  if (!existing) {
+    throw new AppError('Sales target not found.', 404);
+  }
+
+  if (req.user.role === 'Manager') {
+    const teamIds = await getTeamUserIds(req.user.id);
+    const ownsTeamTarget =
+      String(existing.assigned_manager_id || '') === String(req.user._id) ||
+      teamIds.includes(String(existing.assigned_user_id || ''));
+    if (!ownsTeamTarget) {
+      throw new AppError('You can only evaluate milestones for sales targets belonging to your team.', 403);
+    }
+  }
+
+  const result = await evaluateAndDispatchTargetMilestones({
+    targetIds: [existing._id],
+    actor: req.user,
+    triggerSource: 'manual_sync',
+  });
+
+  return sendSuccess(res, result);
 });
 
 export const deleteTarget = asyncHandler(async (req, res) => {

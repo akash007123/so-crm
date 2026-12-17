@@ -225,6 +225,10 @@ function CrmShell() {
       }
       if (notif.entity_type === 'activity') {
         navigateAppPage('activities');
+        return;
+      }
+      if (notif.entity_type === 'sales_target') {
+        navigateAppPage('dashboard');
       }
     },
     [navigateAppPage]

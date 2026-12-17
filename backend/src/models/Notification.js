@@ -11,6 +11,7 @@ export const NOTIFICATION_EVENT_TYPES = [
   'LEAD_LOST',
   'LEAD_DELETED',
   'LEAD_UPDATED',
+  'TARGET_MILESTONE_REACHED',
 ];
 
 const notificationSchema = new mongoose.Schema(

@@ -29,6 +29,7 @@ const EVENT_TYPE_OPTIONS = [
   { value: 'LEAD_ASSIGNED', label: 'Lead Assignments' },
   { value: 'LEAD_REASSIGNED', label: 'Lead Reassignments' },
   { value: 'LEAD_UPDATED', label: 'Lead Updates' },
+  { value: 'TARGET_MILESTONE_REACHED', label: 'Sales Milestone Celebrations' },
   { value: 'USER_CREATED', label: 'New User Accounts' },
 ];
 

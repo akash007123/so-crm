@@ -7,6 +7,7 @@ import {
   deleteEmployee,
   deleteNotification,
   deleteTarget,
+  evaluateTargetMilestones,
   getUnreadNotificationCount,
   listActivities,
   listEmployees,
@@ -47,6 +48,7 @@ workspaceRouter.delete('/activities/:id', requireAuth, requirePermission('activi
 workspaceRouter.get('/targets', requireAuth, requirePermission('targets:read'), listTargets);
 workspaceRouter.post('/targets', requireAuth, requirePermission('targets:manage'), validateRequest(targetCreateSchema), createTarget);
 workspaceRouter.patch('/targets/:id', requireAuth, requirePermission('targets:manage'), validateRequest(targetUpdateSchema), updateTarget);
+workspaceRouter.post('/targets/:id/evaluate-milestones', requireAuth, requirePermission('targets:manage'), evaluateTargetMilestones);
 workspaceRouter.delete('/targets/:id', requireAuth, requirePermission('targets:manage'), deleteTarget);
 
 // Notifications

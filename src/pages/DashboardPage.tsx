@@ -100,6 +100,14 @@ export function DashboardPage({
   const [dragOverKpiId, setDragOverKpiId] = useState<string | null>(null);
   const [draggingWidgetId, setDraggingWidgetId] = useState<string | null>(null);
   const [dragOverWidgetId, setDragOverWidgetId] = useState<string | null>(null);
+  const [liveCelebration, setLiveCelebration] = useState<{
+    id: string;
+    title: string;
+    message: string;
+    targetId?: string;
+    pct?: number;
+    createdAt?: string;
+  } | null>(null);
 
   const loadDashboard = async (s = scope, r = range) => {
     setLoading(true);
@@ -118,10 +126,9 @@ export function DashboardPage({
   }, [scope, range]);
 
   useEffect(() => {
-    if (user?.role !== 'Admin') return;
     const unsubscribe = subscribeCrmSocketEvents({
       onCrmActivity: (activity) => {
-        if (!activity?.id) return;
+        if (!activity?.id || user?.role !== 'Admin') return;
         setData((prev: any) => {
           if (!prev) return prev;
           const existing = prev.recentCrmActivities || [];
@@ -134,19 +141,32 @@ export function DashboardPage({
       },
       onNotificationNew: ({ notification }) => {
         if (!notification?.id) return;
-        setData((prev: any) => {
-          if (!prev) return prev;
-          const existing = prev.recentCrmActivities || [];
-          if (existing.some((x: any) => x.id === notification.id)) return prev;
-          return {
-            ...prev,
-            recentCrmActivities: [notification, ...existing].slice(0, 10),
-          };
-        });
+        if (notification.event_type === 'TARGET_MILESTONE_REACHED') {
+          setLiveCelebration({
+            id: notification.id,
+            title: notification.title,
+            message: notification.message,
+            targetId: notification.metadata?.targetId || notification.entity_id,
+            pct: notification.metadata?.pct,
+            createdAt: notification.created_at,
+          });
+          void loadDashboard(scope, range);
+        }
+        if (user?.role === 'Admin') {
+          setData((prev: any) => {
+            if (!prev) return prev;
+            const existing = prev.recentCrmActivities || [];
+            if (existing.some((x: any) => x.id === notification.id)) return prev;
+            return {
+              ...prev,
+              recentCrmActivities: [notification, ...existing].slice(0, 10),
+            };
+          });
+        }
       },
     });
     return () => unsubscribe();
-  }, [user?.role]);
+  }, [user?.role, scope, range]);
 
   useEffect(() => {
     let cancelled = false;
@@ -980,6 +1000,8 @@ export function DashboardPage({
           progress={data?.teamTargetProgress}
           canManageTargets={hasPermission('targets:manage')}
           theme={theme}
+          liveCelebration={liveCelebration}
+          onDismissCelebration={() => setLiveCelebration(null)}
           onNavigate={onNavigate}
           onTargetUpdated={() => loadDashboard(scope, range)}
         />

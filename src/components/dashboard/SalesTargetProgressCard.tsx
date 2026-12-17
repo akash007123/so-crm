@@ -11,7 +11,18 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Award, Check, CheckCircle2, Flag, Pencil, Target, X } from 'lucide-react';
+import {
+  Award,
+  Bell,
+  Check,
+  CheckCircle2,
+  Flag,
+  Mail,
+  Pencil,
+  Sparkles,
+  Target,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '../../api/client';
 import { CRM_BTN_PRIMARY, CRM_INPUT, CRM_SELECT } from '../ui/CrmDesignSystem';
@@ -57,6 +68,52 @@ export interface SalesGoalMonthlyPoint {
   isFutureMonth: boolean;
 }
 
+export interface SalesGoalPeriodPoint {
+  periodKey: string;
+  label: string;
+  shortLabel: string;
+  quarter: string;
+  periodTarget: number;
+  actualWon: number;
+  weightedPipeline: number;
+  unweightedPipeline: number;
+  projectedTotal: number;
+  cumulativeWon: number;
+  cumulativeProjected: number;
+  cumulativeTarget: number;
+  wonDealsCount: number;
+  openDealsCount: number;
+  periodAttainmentPct: number;
+  periodProjectedPct: number;
+  cumulativeAttainmentPct: number;
+  cumulativeProjectedPct: number;
+  periodQuotaMet: boolean;
+  crossedMilestones: number[];
+  projectedMilestones: number[];
+  isCurrentPeriod: boolean;
+  isFuturePeriod: boolean;
+}
+
+export interface SalesGoalAlertConfig {
+  milestoneAlertsEnabled: boolean;
+  milestoneEmailAlertsEnabled: boolean;
+  milestoneThresholds: number[];
+  additionalAlertEmails: string[];
+}
+
+export interface SalesGoalMilestoneDispatch {
+  pct: number;
+  achievedAmount: number;
+  targetAmount: number;
+  reachedAt: string | null;
+  reachedMonthLabel: string;
+  notificationsSent: number;
+  emailsSent: number;
+  emailStatus: 'sent' | 'logged' | 'failed' | 'disabled';
+  recipientEmails: string[];
+  triggeredByName: string;
+}
+
 export interface SalesGoalProgressItem {
   id: string;
   title: string;
@@ -83,6 +140,10 @@ export interface SalesGoalProgressItem {
   status: 'Achieved' | 'On Track' | 'Need Attention' | 'At Risk' | 'No Target';
   milestones?: SalesGoalMilestone[];
   monthlyBreakdown?: SalesGoalMonthlyPoint[];
+  quarterlyBreakdown?: SalesGoalPeriodPoint[];
+  annualBreakdown?: SalesGoalPeriodPoint[];
+  alertConfig?: SalesGoalAlertConfig;
+  milestoneDispatches?: SalesGoalMilestoneDispatch[];
 }
 
 export interface TeamMemberTargetProgress {
@@ -119,18 +180,54 @@ export interface TeamTargetProgressPayload {
   };
 }
 
+interface LiveCelebrationBanner {
+  id: string;
+  title: string;
+  message: string;
+  targetId?: string;
+  pct?: number;
+  createdAt?: string;
+}
+
 interface SalesTargetProgressCardProps {
   progress?: TeamTargetProgressPayload | null;
   canManageTargets: boolean;
   theme?: 'light' | 'dark';
+  liveCelebration?: LiveCelebrationBanner | null;
+  onDismissCelebration?: () => void;
   onNavigate: (page: PageId) => void;
   onTargetUpdated: () => Promise<void> | void;
 }
 
-type ViewMode = 'overview' | 'monthly';
-type MonthlyChartMode = 'monthly' | 'cumulative';
+type ViewMode = 'overview' | 'monthly' | 'quarterly' | 'annual';
+type GoalPeriodFilter = 'all' | 'Monthly' | 'Quarterly' | 'Yearly';
+type BreakdownChartMode = 'period' | 'cumulative';
 type MemberFilter = 'all' | 'on_track' | 'needs_push';
 type MemberSort = 'attainment' | 'revenue' | 'gap';
+
+interface NormalizedBreakdownRow {
+  key: string;
+  shortLabel: string;
+  axisLabel: string;
+  label: string;
+  subLabel: string;
+  quota: number;
+  actualWon: number;
+  weightedPipeline: number;
+  projectedTotal: number;
+  cumulativeWon: number;
+  cumulativeProjected: number;
+  cumulativeTarget: number;
+  wonDealsCount: number;
+  openDealsCount: number;
+  periodAttainmentPct: number;
+  cumulativeAttainmentPct: number;
+  cumulativeProjectedPct: number;
+  quotaMet: boolean;
+  crossedMilestones: number[];
+  projectedMilestones: number[];
+  isCurrent: boolean;
+}
 
 const STATUS_TEXT_CLASS: Record<string, string> = {
   Achieved: 'text-emerald-700 dark:text-emerald-400',
@@ -142,10 +239,26 @@ const STATUS_TEXT_CLASS: Record<string, string> = {
 
 const MILESTONE_THRESHOLDS = [25, 50, 75, 100];
 
+const VIEW_LABELS: Record<ViewMode, string> = {
+  overview: 'Team Overview',
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  annual: 'Annual',
+};
+
+const PERIOD_FILTER_LABELS: Record<GoalPeriodFilter, string> = {
+  all: 'All Goals',
+  Monthly: 'Monthly Goals',
+  Quarterly: 'Quarterly Goals',
+  Yearly: 'Annual Goals',
+};
+
 export function SalesTargetProgressCard({
   progress,
   canManageTargets,
   theme,
+  liveCelebration,
+  onDismissCelebration,
   onNavigate,
   onTargetUpdated,
 }: SalesTargetProgressCardProps) {
@@ -153,14 +266,24 @@ export function SalesTargetProgressCard({
   const members = progress?.members || [];
   const summary = progress?.summary;
 
+  const [goalPeriodFilter, setGoalPeriodFilter] = useState<GoalPeriodFilter>('all');
   const [selectedGoalId, setSelectedGoalId] = useState<string>(summary?.primaryGoalId || '');
   const [viewMode, setViewMode] = useState<ViewMode>('overview');
-  const [monthlyChartMode, setMonthlyChartMode] = useState<MonthlyChartMode>('monthly');
+  const [breakdownChartMode, setBreakdownChartMode] = useState<BreakdownChartMode>('period');
   const [includeWeighted, setIncludeWeighted] = useState<boolean>(false);
-  const [selectedMonthKey, setSelectedMonthKey] = useState<string | null>(null);
+  const [selectedPeriodKey, setSelectedPeriodKey] = useState<string | null>(null);
   const [memberFilter, setMemberFilter] = useState<MemberFilter>('all');
   const [memberSort, setMemberSort] = useState<MemberSort>('attainment');
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
+
+  const [alertsPanelOpen, setAlertsPanelOpen] = useState<boolean>(false);
+  const [dismissedBannerKey, setDismissedBannerKey] = useState<string>('');
+  const [alertInAppEnabled, setAlertInAppEnabled] = useState<boolean>(true);
+  const [alertEmailEnabled, setAlertEmailEnabled] = useState<boolean>(true);
+  const [alertThresholds, setAlertThresholds] = useState<number[]>([25, 50, 75, 100]);
+  const [alertExtraEmails, setAlertExtraEmails] = useState<string>('');
+  const [savingAlerts, setSavingAlerts] = useState<boolean>(false);
+  const [dispatchingNow, setDispatchingNow] = useState<boolean>(false);
 
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
   const [draftAmount, setDraftAmount] = useState<string>('');
@@ -172,24 +295,47 @@ export function SalesTargetProgressCard({
       typeof document !== 'undefined' &&
       document.documentElement.classList.contains('dark'));
 
+  const filteredGoals = useMemo(() => {
+    if (goalPeriodFilter === 'all') return goals;
+    return goals.filter((g) => g.period === goalPeriodFilter);
+  }, [goals, goalPeriodFilter]);
+
   useEffect(() => {
-    if (goals.length === 0) {
+    if (filteredGoals.length === 0) {
       setSelectedGoalId('');
       return;
     }
-    if (!goals.some((g) => g.id === selectedGoalId)) {
-      setSelectedGoalId(summary?.primaryGoalId || goals[0].id);
+    if (!filteredGoals.some((g) => g.id === selectedGoalId)) {
+      const preferred =
+        filteredGoals.find((g) => g.id === summary?.primaryGoalId) || filteredGoals[0];
+      setSelectedGoalId(preferred.id);
     }
-  }, [goals, selectedGoalId, summary?.primaryGoalId]);
+  }, [filteredGoals, selectedGoalId, summary?.primaryGoalId]);
 
   const activeGoal = useMemo(
-    () => goals.find((g) => g.id === selectedGoalId) || goals[0] || null,
-    [goals, selectedGoalId]
+    () => filteredGoals.find((g) => g.id === selectedGoalId) || filteredGoals[0] || null,
+    [filteredGoals, selectedGoalId]
   );
 
   useEffect(() => {
-    setSelectedMonthKey(null);
-  }, [activeGoal?.id]);
+    setSelectedPeriodKey(null);
+    if (activeGoal?.alertConfig) {
+      setAlertInAppEnabled(activeGoal.alertConfig.milestoneAlertsEnabled);
+      setAlertEmailEnabled(activeGoal.alertConfig.milestoneEmailAlertsEnabled);
+      setAlertThresholds(
+        activeGoal.alertConfig.milestoneThresholds?.length
+          ? activeGoal.alertConfig.milestoneThresholds
+          : [25, 50, 75, 100]
+      );
+      setAlertExtraEmails((activeGoal.alertConfig.additionalAlertEmails || []).join(', '));
+    }
+  }, [
+    activeGoal?.id,
+    activeGoal?.alertConfig?.milestoneAlertsEnabled,
+    activeGoal?.alertConfig?.milestoneEmailAlertsEnabled,
+    activeGoal?.alertConfig?.milestoneThresholds,
+    activeGoal?.alertConfig?.additionalAlertEmails,
+  ]);
 
   const filteredMembers = useMemo(() => {
     const filtered = members.filter((m) => {
@@ -246,7 +392,244 @@ export function SalesTargetProgressCard({
     }
   };
 
-  if (!activeGoal && members.length === 0) {
+  const handleToggleAlertThreshold = (pct: number) => {
+    setAlertThresholds((prev) => {
+      if (prev.includes(pct)) {
+        if (prev.length === 1) {
+          toast.error('Keep at least one milestone threshold selected.');
+          return prev;
+        }
+        return prev.filter((item) => item !== pct);
+      }
+      return [...prev, pct].sort((a, b) => a - b);
+    });
+  };
+
+  const handleSaveAlertPreferences = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeGoal) return;
+
+    const parsedEmails = alertExtraEmails
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const invalidEmail = parsedEmails.find((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
+    if (invalidEmail) {
+      toast.error(`Invalid email address: ${invalidEmail}`);
+      return;
+    }
+
+    setSavingAlerts(true);
+    try {
+      await apiFetch(`/targets/${activeGoal.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          milestone_alerts_enabled: alertInAppEnabled,
+          milestone_email_alerts_enabled: alertEmailEnabled,
+          milestone_thresholds: alertThresholds,
+          additional_alert_emails: parsedEmails,
+        }),
+      });
+      toast.success('Milestone celebration & email alert settings saved.');
+      await onTargetUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update milestone alert preferences.');
+    } finally {
+      setSavingAlerts(false);
+    }
+  };
+
+  const handleEvaluateAlertsNow = async () => {
+    if (!activeGoal) return;
+    setDispatchingNow(true);
+    try {
+      const res = await apiFetch<{ dispatchedCount: number; dispatches: any[] }>(
+        `/targets/${activeGoal.id}/evaluate-milestones`,
+        { method: 'POST' }
+      );
+      if (res?.dispatchedCount > 0) {
+        toast.success(
+          `Celebration alerts dispatched for ${res.dispatchedCount} milestone${res.dispatchedCount > 1 ? 's' : ''}!`
+        );
+      } else {
+        toast.info('All reached milestones for this goal have already been celebrated.');
+      }
+      await onTargetUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || 'Unable to check milestone alerts.');
+    } finally {
+      setDispatchingNow(false);
+    }
+  };
+
+  const targetAmt = activeGoal ? activeGoal.targetAmount : summary?.totalTargetAmount || 0;
+  const achievedAmt = activeGoal ? activeGoal.achievedAmount : summary?.totalAchievedAmount || 0;
+  const weightedAmt = activeGoal ? activeGoal.weightedPipelineAmount : summary?.totalWeightedPipeline || 0;
+  const openPipeAmt = activeGoal ? activeGoal.openPipelineAmount : 0;
+  const realizedPct = activeGoal ? activeGoal.attainmentPct : summary?.attainmentPct || 0;
+  const projectedPct = activeGoal ? activeGoal.projectedPct : summary?.projectedPct || 0;
+  const expectedPacePct = activeGoal ? activeGoal.expectedPacePct : summary?.expectedPacePct || 0;
+  const displayValue = includeWeighted ? achievedAmt + weightedAmt : achievedAmt;
+  const displayPct = includeWeighted ? projectedPct : realizedPct;
+  const remainingAmt = Math.max(0, targetAmt - displayValue);
+  const surplusAmt = Math.max(0, displayValue - targetAmt);
+  const paceDelta = Number((displayPct - expectedPacePct).toFixed(1));
+
+  const realizedBarWidth = Math.min(100, Math.max(0, realizedPct));
+  const weightedExtraWidth = includeWeighted
+    ? Math.min(100 - realizedBarWidth, Math.max(0, projectedPct - realizedBarWidth))
+    : 0;
+
+  const milestones: SalesGoalMilestone[] = useMemo(() => {
+    if (activeGoal?.milestones && activeGoal.milestones.length > 0) {
+      return activeGoal.milestones;
+    }
+    return MILESTONE_THRESHOLDS.map((pct) => ({
+      pct,
+      label: `${pct}% Milestone`,
+      thresholdAmount: Math.round((targetAmt * pct) / 100),
+      reached: realizedPct >= pct && targetAmt > 0,
+      projectedReached: projectedPct >= pct && targetAmt > 0,
+      reachedMonthKey: null,
+      reachedMonthLabel: null,
+      projectedMonthKey: null,
+      projectedMonthLabel: null,
+    }));
+  }, [activeGoal?.milestones, targetAmt, realizedPct, projectedPct]);
+
+  const breakdownRows: NormalizedBreakdownRow[] = useMemo(() => {
+    if (!activeGoal) return [];
+    if (viewMode === 'quarterly') {
+      return (activeGoal.quarterlyBreakdown || []).map((q) => ({
+        key: q.periodKey,
+        shortLabel: q.shortLabel,
+        axisLabel: q.shortLabel,
+        label: q.label,
+        subLabel: q.quarter,
+        quota: q.periodTarget,
+        actualWon: q.actualWon,
+        weightedPipeline: q.weightedPipeline,
+        projectedTotal: q.projectedTotal,
+        cumulativeWon: q.cumulativeWon,
+        cumulativeProjected: q.cumulativeProjected,
+        cumulativeTarget: q.cumulativeTarget,
+        wonDealsCount: q.wonDealsCount,
+        openDealsCount: q.openDealsCount,
+        periodAttainmentPct: q.periodAttainmentPct,
+        cumulativeAttainmentPct: q.cumulativeAttainmentPct,
+        cumulativeProjectedPct: q.cumulativeProjectedPct,
+        quotaMet: q.periodQuotaMet,
+        crossedMilestones: q.crossedMilestones,
+        projectedMilestones: q.projectedMilestones,
+        isCurrent: q.isCurrentPeriod,
+      }));
+    }
+    if (viewMode === 'annual') {
+      return (activeGoal.annualBreakdown || []).map((a) => ({
+        key: a.periodKey,
+        shortLabel: a.label,
+        axisLabel: a.label,
+        label: a.label,
+        subLabel: a.shortLabel,
+        quota: a.periodTarget,
+        actualWon: a.actualWon,
+        weightedPipeline: a.weightedPipeline,
+        projectedTotal: a.projectedTotal,
+        cumulativeWon: a.cumulativeWon,
+        cumulativeProjected: a.cumulativeProjected,
+        cumulativeTarget: a.cumulativeTarget,
+        wonDealsCount: a.wonDealsCount,
+        openDealsCount: a.openDealsCount,
+        periodAttainmentPct: a.periodAttainmentPct,
+        cumulativeAttainmentPct: a.cumulativeAttainmentPct,
+        cumulativeProjectedPct: a.cumulativeProjectedPct,
+        quotaMet: a.periodQuotaMet,
+        crossedMilestones: a.crossedMilestones,
+        projectedMilestones: a.projectedMilestones,
+        isCurrent: a.isCurrentPeriod,
+      }));
+    }
+    const mList = activeGoal.monthlyBreakdown || [];
+    return mList.map((m) => ({
+      key: m.monthKey,
+      shortLabel: m.month,
+      axisLabel: mList.length > 8 ? m.shortMonth : m.month,
+      label: m.label,
+      subLabel: m.quarter,
+      quota: m.monthlyTarget,
+      actualWon: m.actualWon,
+      weightedPipeline: m.weightedPipeline,
+      projectedTotal: m.projectedTotal,
+      cumulativeWon: m.cumulativeWon,
+      cumulativeProjected: m.cumulativeProjected,
+      cumulativeTarget: m.cumulativeTarget,
+      wonDealsCount: m.wonDealsCount,
+      openDealsCount: m.openDealsCount,
+      periodAttainmentPct: m.monthlyAttainmentPct,
+      cumulativeAttainmentPct: m.cumulativeAttainmentPct,
+      cumulativeProjectedPct: m.cumulativeProjectedPct,
+      quotaMet: m.monthlyQuotaMet,
+      crossedMilestones: m.crossedMilestones,
+      projectedMilestones: m.projectedMilestones,
+      isCurrent: m.isCurrentMonth,
+    }));
+  }, [activeGoal, viewMode]);
+
+  const activePeriodRow = useMemo(
+    () =>
+      breakdownRows.find((r) => r.key === selectedPeriodKey) ||
+      breakdownRows.find((r) => r.isCurrent) ||
+      breakdownRows[0] ||
+      null,
+    [breakdownRows, selectedPeriodKey]
+  );
+
+  const periodsMeetingQuota = useMemo(
+    () => breakdownRows.filter((r) => r.quotaMet).length,
+    [breakdownRows]
+  );
+
+  const milestoneDispatches = activeGoal?.milestoneDispatches || [];
+  const latestDispatch = milestoneDispatches[0] || null;
+
+  const celebrationBanner = useMemo(() => {
+    if (liveCelebration && (!activeGoal || !liveCelebration.targetId || liveCelebration.targetId === activeGoal.id)) {
+      const key = `live:${liveCelebration.id}`;
+      if (dismissedBannerKey === key) return null;
+      return {
+        key,
+        headline: liveCelebration.title,
+        detail: liveCelebration.message,
+        isLive: true,
+      };
+    }
+    if (latestDispatch && activeGoal) {
+      const key = `dispatch:${activeGoal.id}:${latestDispatch.pct}`;
+      if (dismissedBannerKey === key) return null;
+      const emailSummary =
+        latestDispatch.emailStatus === 'disabled'
+          ? 'email alerts off'
+          : latestDispatch.emailStatus === 'sent'
+            ? `${latestDispatch.emailsSent} email alert${latestDispatch.emailsSent === 1 ? '' : 's'} sent`
+            : `${latestDispatch.emailsSent} email alert${latestDispatch.emailsSent === 1 ? '' : 's'} logged`;
+      return {
+        key,
+        headline:
+          latestDispatch.pct >= 100
+            ? `Goal Achieved: 100% of ${activeGoal.title} reached!`
+            : `Milestone Celebration: ${latestDispatch.pct}% of ${activeGoal.title} reached${latestDispatch.reachedMonthLabel ? ` in ${latestDispatch.reachedMonthLabel}` : ''}`,
+        detail: `${latestDispatch.notificationsSent} in-app celebration notification${latestDispatch.notificationsSent === 1 ? '' : 's'} · ${emailSummary}`,
+        isLive: false,
+      };
+    }
+    return null;
+  }, [liveCelebration, latestDispatch, activeGoal, dismissedBannerKey]);
+
+  const axisColor = isDark ? '#94A3B8' : '#64748B';
+  const gridColor = isDark ? '#1E293B' : '#E2E8F0';
+  const quotaLineColor = isDark ? '#FBBF24' : '#D97706';
+
+  if (goals.length === 0 && members.length === 0) {
     return (
       <div className="py-8 text-center space-y-3">
         <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
@@ -269,72 +652,37 @@ export function SalesTargetProgressCard({
     );
   }
 
-  const targetAmt = activeGoal ? activeGoal.targetAmount : summary?.totalTargetAmount || 0;
-  const achievedAmt = activeGoal ? activeGoal.achievedAmount : summary?.totalAchievedAmount || 0;
-  const weightedAmt = activeGoal ? activeGoal.weightedPipelineAmount : summary?.totalWeightedPipeline || 0;
-  const openPipeAmt = activeGoal ? activeGoal.openPipelineAmount : 0;
-  const realizedPct = activeGoal ? activeGoal.attainmentPct : summary?.attainmentPct || 0;
-  const projectedPct = activeGoal ? activeGoal.projectedPct : summary?.projectedPct || 0;
-  const expectedPacePct = activeGoal ? activeGoal.expectedPacePct : summary?.expectedPacePct || 0;
-  const displayValue = includeWeighted ? achievedAmt + weightedAmt : achievedAmt;
-  const displayPct = includeWeighted ? projectedPct : realizedPct;
-  const remainingAmt = Math.max(0, targetAmt - displayValue);
-  const surplusAmt = Math.max(0, displayValue - targetAmt);
-  const paceDelta = Number((displayPct - expectedPacePct).toFixed(1));
-
-  const realizedBarWidth = Math.min(100, Math.max(0, realizedPct));
-  const weightedExtraWidth = includeWeighted
-    ? Math.min(100 - realizedBarWidth, Math.max(0, projectedPct - realizedBarWidth))
-    : 0;
-
-  const monthlyBreakdown = activeGoal?.monthlyBreakdown || [];
-  const milestones: SalesGoalMilestone[] = useMemo(() => {
-    if (activeGoal?.milestones && activeGoal.milestones.length > 0) {
-      return activeGoal.milestones;
-    }
-    return MILESTONE_THRESHOLDS.map((pct) => ({
-      pct,
-      label: `${pct}% Milestone`,
-      thresholdAmount: Math.round((targetAmt * pct) / 100),
-      reached: realizedPct >= pct && targetAmt > 0,
-      projectedReached: projectedPct >= pct && targetAmt > 0,
-      reachedMonthKey: null,
-      reachedMonthLabel: null,
-      projectedMonthKey: null,
-      projectedMonthLabel: null,
-    }));
-  }, [activeGoal?.milestones, targetAmt, realizedPct, projectedPct]);
-
-  const activeMonthPoint = useMemo(
-    () =>
-      monthlyBreakdown.find((m) => m.monthKey === selectedMonthKey) ||
-      monthlyBreakdown.find((m) => m.isCurrentMonth) ||
-      monthlyBreakdown[0] ||
-      null,
-    [monthlyBreakdown, selectedMonthKey]
-  );
-
-  const monthsMeetingQuota = useMemo(
-    () => monthlyBreakdown.filter((m) => m.monthlyQuotaMet).length,
-    [monthlyBreakdown]
-  );
-
-  const axisColor = isDark ? '#94A3B8' : '#64748B';
-  const gridColor = isDark ? '#1E293B' : '#E2E8F0';
-  const quotaLineColor = isDark ? '#FBBF24' : '#D97706';
-
   return (
     <div className="space-y-4">
-      {/* Interactive Top Control Bar: Goal Switcher + View Mode + Realized/Pipeline Toggle */}
+      {/* Interactive Top Control Bar: Goal Period Filter + Goal Switcher + Breakdown Granularity + Pipeline Toggle + Alerts */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between pb-3.5 border-b border-slate-200 dark:border-slate-800">
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-          {goals.length > 0 && goals.length <= 4 ? (
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          {goals.length > 0 && (
+            <select
+              value={goalPeriodFilter}
+              onChange={(e) => setGoalPeriodFilter(e.target.value as GoalPeriodFilter)}
+              aria-label="Filter goals by period"
+              className={`${CRM_SELECT} h-8 text-[11px] py-0 px-2.5 w-auto`}
+            >
+              {(Object.keys(PERIOD_FILTER_LABELS) as GoalPeriodFilter[]).map((key) => {
+                const count =
+                  key === 'all' ? goals.length : goals.filter((g) => g.period === key).length;
+                return (
+                  <option key={key} value={key}>
+                    {PERIOD_FILTER_LABELS[key]} ({count})
+                  </option>
+                );
+              })}
+            </select>
+          )}
+
+          {filteredGoals.length > 0 && filteredGoals.length <= 4 ? (
             <div
               role="group"
               aria-label="Active sales goal selector"
               className="flex flex-wrap items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700"
             >
-              {goals.map((g) => {
+              {filteredGoals.map((g) => {
                 const isSelected = activeGoal?.id === g.id;
                 return (
                   <button
@@ -344,7 +692,7 @@ export function SalesTargetProgressCard({
                       setSelectedGoalId(g.id);
                       setEditingGoalId(null);
                     }}
-                    className={`px-2.5 py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BDB] ${
+                    className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BDB] ${
                       isSelected
                         ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 font-semibold shadow-2xs'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -357,7 +705,7 @@ export function SalesTargetProgressCard({
                 );
               })}
             </div>
-          ) : goals.length > 4 ? (
+          ) : filteredGoals.length > 4 ? (
             <select
               value={activeGoal?.id || ''}
               onChange={(e) => {
@@ -367,7 +715,7 @@ export function SalesTargetProgressCard({
               aria-label="Select sales goal"
               className={CRM_SELECT}
             >
-              {goals.map((g) => (
+              {filteredGoals.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.title} ({g.scope} · {g.periodLabel})
                 </option>
@@ -377,36 +725,35 @@ export function SalesTargetProgressCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {monthlyBreakdown.length > 0 && (
-            <div
-              role="group"
-              aria-label="Target widget view mode"
-              className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700"
-            >
-              <button
-                type="button"
-                onClick={() => setViewMode('overview')}
-                className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BDB] ${
-                  viewMode === 'overview'
-                    ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 font-semibold shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                Team Overview
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('monthly')}
-                className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BDB] ${
-                  viewMode === 'monthly'
-                    ? 'bg-white dark:bg-[#111827] text-[#635BDB] dark:text-[#A5B4FC] font-semibold shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                Monthly Breakdown
-              </button>
-            </div>
-          )}
+          {/* Breakdown Granularity Filter Toggle: Overview | Monthly | Quarterly | Annual */}
+          <div
+            role="group"
+            aria-label="Goal attainment breakdown period"
+            className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700"
+          >
+            {(['overview', 'monthly', 'quarterly', 'annual'] as ViewMode[]).map((mode) => {
+              const active = viewMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => {
+                    setViewMode(mode);
+                    setSelectedPeriodKey(null);
+                  }}
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BDB] ${
+                    active
+                      ? mode === 'overview'
+                        ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 font-semibold shadow-2xs'
+                        : 'bg-white dark:bg-[#111827] text-[#635BDB] dark:text-[#A5B4FC] font-semibold shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {VIEW_LABELS[mode]}
+                </button>
+              );
+            })}
+          </div>
 
           <div
             role="group"
@@ -436,12 +783,260 @@ export function SalesTargetProgressCard({
               + Weighted Pipeline
             </button>
           </div>
+
+          {activeGoal && (
+            <button
+              type="button"
+              onClick={() => setAlertsPanelOpen((prev) => !prev)}
+              aria-expanded={alertsPanelOpen}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BDB] ${
+                alertsPanelOpen
+                  ? 'border-[#635BDB] bg-[#635BDB]/10 text-[#635BDB] dark:text-[#A5B4FC]'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-[#635BDB] hover:border-[#635BDB]/50'
+              }`}
+            >
+              <Bell className="h-3.5 w-3.5" />
+              <span>Alerts</span>
+              <span className="font-mono tabular-nums text-[10px] opacity-80">
+                ({milestoneDispatches.length})
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
-      {viewMode === 'monthly' && activeGoal ? (
+      {/* Automated Milestone Celebration Highlight Strip */}
+      {celebrationBanner && activeGoal && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg bg-emerald-50/75 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-900/60"
+        >
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5 sm:mt-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+                {celebrationBanner.headline}
+              </div>
+              <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
+                {celebrationBanner.detail}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setAlertsPanelOpen(true)}
+              className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:underline"
+            >
+              Alert Log
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDismissedBannerKey(celebrationBanner.key);
+                if (celebrationBanner.isLive) onDismissCelebration?.();
+              }}
+              aria-label="Dismiss milestone celebration banner"
+              className="p-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-200 rounded"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Expandable Milestone Celebrations & Email Alert Controls Panel */}
+      {alertsPanelOpen && activeGoal && (
+        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 p-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+            <div>
+              <h4 className="text-xs font-display font-semibold text-slate-900 dark:text-slate-100">
+                Milestone Celebration Notifications &amp; Email Alerts
+              </h4>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Automatically notify owners, managers, and admins when {activeGoal.title} crosses configured revenue milestones.
+              </p>
+            </div>
+            {canManageTargets && (
+              <button
+                type="button"
+                onClick={handleEvaluateAlertsNow}
+                disabled={dispatchingNow}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-[#635BDB] hover:text-[#635BDB] disabled:opacity-50"
+              >
+                <Mail className="h-3.5 w-3.5" />
+                <span>{dispatchingNow ? 'Checking...' : 'Check & Dispatch Alerts'}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left: Triggered Celebrations & Email Dispatch Log */}
+            <div className="lg:col-span-6 space-y-2">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Celebration Dispatch History ({milestoneDispatches.length})
+              </div>
+              {milestoneDispatches.length === 0 ? (
+                <div className="py-5 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-slate-800">
+                  No milestone celebration alerts have triggered for this goal yet. Alerts fire automatically when deals close.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800 max-h-48 overflow-y-auto pr-1">
+                  {milestoneDispatches.map((d) => (
+                    <div key={d.pct} className="py-2.5 space-y-1 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
+                          <Award className="h-3.5 w-3.5" />
+                          <span>{d.pct}% Milestone Reached</span>
+                          {d.reachedMonthLabel && (
+                            <span className="text-slate-500 dark:text-slate-400 font-normal">
+                              · {d.reachedMonthLabel}
+                            </span>
+                          )}
+                        </span>
+                        <span className="font-mono tabular-nums text-[11px] text-slate-700 dark:text-slate-300">
+                          {formatCurrency(d.achievedAmount, true)} / {formatCurrency(d.targetAmount, true)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                        <span>
+                          {d.notificationsSent} in-app alert{d.notificationsSent === 1 ? '' : 's'} ·{' '}
+                          {d.emailStatus === 'disabled'
+                            ? 'email alerts disabled'
+                            : d.emailStatus === 'sent'
+                              ? `${d.emailsSent} email sent`
+                              : d.emailStatus === 'failed'
+                                ? 'email failed (logged)'
+                                : `${d.emailsSent} email logged`}
+                        </span>
+                        {d.reachedAt && (
+                          <span>{new Date(d.reachedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
+                        )}
+                      </div>
+                      {d.recipientEmails.length > 0 && (
+                        <div className="text-[10px] text-slate-400 dark:text-slate-500 truncate">
+                          Recipients: {d.recipientEmails.join(', ')}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Right: Automation & Email Alert Settings */}
+            <div className="lg:col-span-6 lg:border-l lg:border-slate-200 lg:dark:border-slate-800 lg:pl-5">
+              <form onSubmit={handleSaveAlertPreferences} className="space-y-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Alert Rules for {activeGoal.periodLabel}
+                </div>
+
+                <div className="space-y-2">
+                  <label className="flex items-center justify-between gap-3 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                    <span>Automated in-app celebration notifications</span>
+                    <input
+                      type="checkbox"
+                      checked={alertInAppEnabled}
+                      disabled={!canManageTargets}
+                      onChange={(e) => setAlertInAppEnabled(e.target.checked)}
+                      className="h-4 w-4 accent-[#635BDB] rounded"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-3 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                    <span>Automated milestone email alerts</span>
+                    <input
+                      type="checkbox"
+                      checked={alertEmailEnabled}
+                      disabled={!canManageTargets || !alertInAppEnabled}
+                      onChange={(e) => setAlertEmailEnabled(e.target.checked)}
+                      className="h-4 w-4 accent-[#635BDB] rounded"
+                    />
+                  </label>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Celebration Thresholds
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {MILESTONE_THRESHOLDS.map((pct) => {
+                      const active = alertThresholds.includes(pct);
+                      return (
+                        <button
+                          key={pct}
+                          type="button"
+                          disabled={!canManageTargets}
+                          onClick={() => handleToggleAlertThreshold(pct)}
+                          className={`px-2.5 py-1 text-[11px] font-mono tabular-nums font-medium rounded-md border transition-colors disabled:opacity-60 ${
+                            active
+                              ? 'border-[#635BDB] bg-[#635BDB] text-white'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {pct}%
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="milestone-extra-emails"
+                    className="block text-[11px] text-slate-500 dark:text-slate-400"
+                  >
+                    Extra Alert Email Recipients (comma-separated)
+                  </label>
+                  <input
+                    id="milestone-extra-emails"
+                    type="text"
+                    disabled={!canManageTargets}
+                    value={alertExtraEmails}
+                    onChange={(e) => setAlertExtraEmails(e.target.value)}
+                    placeholder="vp-sales@company.com, finance@company.com"
+                    className={`${CRM_INPUT} h-8 text-xs`}
+                  />
+                </div>
+
+                {canManageTargets && (
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="submit"
+                      disabled={savingAlerts}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#635BDB] hover:bg-[#5249C9] text-white text-xs font-semibold disabled:opacity-50"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>{savingAlerts ? 'Saving...' : 'Save Alert Settings'}</span>
+                    </button>
+                  </div>
+                )}
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Filtered Empty State when a Period Filter matches 0 configured goals */}
+      {!activeGoal ? (
+        <div className="py-8 text-center space-y-2.5 border-t border-slate-100 dark:border-slate-800">
+          <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+            No {PERIOD_FILTER_LABELS[goalPeriodFilter].toLowerCase()} configured yet.
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Switch to All Goals to inspect monthly, quarterly, or annual breakdowns of existing quotas.
+          </p>
+          <button
+            type="button"
+            onClick={() => setGoalPeriodFilter('all')}
+            className="text-xs font-semibold text-[#635BDB] dark:text-[#A5B4FC] hover:underline"
+          >
+            Show All Goals ({goals.length})
+          </button>
+        </div>
+      ) : viewMode !== 'overview' ? (
+        /* Monthly / Quarterly / Annual Goal Attainment Breakdown View */
         <div className="space-y-5">
-          {/* Goal Header + Milestone Progress Strip */}
+          {/* Goal Header + Benchmark Summary */}
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -458,32 +1053,38 @@ export function SalesTargetProgressCard({
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono tabular-nums">
-                {monthsMeetingQuota} of {monthlyBreakdown.length} months met monthly quota benchmark ({formatCurrency(Math.round(targetAmt / Math.max(1, monthlyBreakdown.length)), true)}/mo)
+                {periodsMeetingQuota} of {breakdownRows.length}{' '}
+                {viewMode === 'monthly'
+                  ? 'months'
+                  : viewMode === 'quarterly'
+                    ? 'quarters'
+                    : 'years'}{' '}
+                met {viewMode} quota benchmark
               </p>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
               <div
                 role="group"
-                aria-label="Monthly chart perspective"
+                aria-label="Breakdown chart perspective"
                 className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700"
               >
                 <button
                   type="button"
-                  onClick={() => setMonthlyChartMode('monthly')}
+                  onClick={() => setBreakdownChartMode('period')}
                   className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BDB] ${
-                    monthlyChartMode === 'monthly'
+                    breakdownChartMode === 'period'
                       ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 font-semibold shadow-2xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
-                  Monthly Pace
+                  {VIEW_LABELS[viewMode]} Pace
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMonthlyChartMode('cumulative')}
+                  onClick={() => setBreakdownChartMode('cumulative')}
                   className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BDB] ${
-                    monthlyChartMode === 'cumulative'
+                    breakdownChartMode === 'cumulative'
                       ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 font-semibold shadow-2xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
@@ -545,24 +1146,24 @@ export function SalesTargetProgressCard({
             })}
           </div>
 
-          {/* Monthly Recharts Trajectory + Selected Month Breakdown Table */}
+          {/* Interactive Recharts Breakdown + Period Table */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
             <div className="xl:col-span-7 space-y-2.5">
               <div className="h-60 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart
-                    data={monthlyBreakdown}
+                    data={breakdownRows}
                     margin={{ top: 14, right: 16, left: 0, bottom: 2 }}
                     onClick={(state: any) => {
-                      const clickedKey = state?.activePayload?.[0]?.payload?.monthKey;
+                      const clickedKey = state?.activePayload?.[0]?.payload?.key;
                       if (clickedKey) {
-                        setSelectedMonthKey((prev) => (prev === clickedKey ? null : clickedKey));
+                        setSelectedPeriodKey((prev) => (prev === clickedKey ? null : clickedKey));
                       }
                     }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
                     <XAxis
-                      dataKey={monthlyBreakdown.length > 8 ? 'shortMonth' : 'month'}
+                      dataKey="axisLabel"
                       tick={{ fill: axisColor, fontSize: 11 }}
                       axisLine={false}
                       tickLine={false}
@@ -578,22 +1179,25 @@ export function SalesTargetProgressCard({
                       cursor={{ fill: isDark ? 'rgba(148,163,184,0.08)' : 'rgba(99,91,219,0.05)' }}
                       content={({ active, payload }) => {
                         if (!active || !payload || payload.length === 0) return null;
-                        const row = payload[0]?.payload as SalesGoalMonthlyPoint | undefined;
+                        const row = payload[0]?.payload as NormalizedBreakdownRow | undefined;
                         if (!row) return null;
                         const rowMilestones = includeWeighted
-                          ? Array.from(new Set([...row.crossedMilestones, ...row.projectedMilestones])).sort(
-                              (a, b) => a - b
-                            )
+                          ? Array.from(
+                              new Set([...row.crossedMilestones, ...row.projectedMilestones])
+                            ).sort((a, b) => a - b)
                           : row.crossedMilestones;
 
                         return (
-                          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] px-3 py-2.5 shadow-lg text-xs space-y-1.5 min-w-[210px]">
+                          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] px-3 py-2.5 shadow-lg text-xs space-y-1.5 min-w-[215px]">
                             <div className="flex items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-1">
                               <span className="font-semibold text-slate-900 dark:text-slate-100">
-                                {row.label} ({row.quarter})
+                                {row.label}
                               </span>
                               <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
-                                {includeWeighted ? row.cumulativeProjectedPct : row.cumulativeAttainmentPct}% goal
+                                {includeWeighted
+                                  ? row.cumulativeProjectedPct
+                                  : row.cumulativeAttainmentPct}
+                                % goal
                               </span>
                             </div>
                             <div className="space-y-1 font-mono tabular-nums">
@@ -612,21 +1216,25 @@ export function SalesTargetProgressCard({
                                 </div>
                               )}
                               <div className="flex justify-between gap-4">
-                                <span className="text-slate-500 dark:text-slate-400">Monthly Quota</span>
+                                <span className="text-slate-500 dark:text-slate-400">
+                                  {VIEW_LABELS[viewMode]} Quota
+                                </span>
                                 <span className="text-amber-600 dark:text-amber-400">
-                                  {formatCurrency(row.monthlyTarget)}
+                                  {formatCurrency(row.quota)}
                                 </span>
                               </div>
                               <div className="flex justify-between gap-4 pt-1 border-t border-slate-100 dark:border-slate-800">
                                 <span className="text-slate-500 dark:text-slate-400">Cumulative</span>
                                 <span className="font-semibold text-slate-900 dark:text-slate-100">
-                                  {formatCurrency(includeWeighted ? row.cumulativeProjected : row.cumulativeWon)}
+                                  {formatCurrency(
+                                    includeWeighted ? row.cumulativeProjected : row.cumulativeWon
+                                  )}
                                 </span>
                               </div>
                             </div>
-                            {(row.monthlyQuotaMet || rowMilestones.length > 0) && (
+                            {(row.quotaMet || rowMilestones.length > 0) && (
                               <div className="pt-1 border-t border-slate-100 dark:border-slate-800 text-[11px] font-medium text-[#635BDB] dark:text-[#A5B4FC]">
-                                {row.monthlyQuotaMet && <div>✓ Monthly Quota Benchmark Met</div>}
+                                {row.quotaMet && <div>✓ {VIEW_LABELS[viewMode]} Quota Benchmark Met</div>}
                                 {rowMilestones.length > 0 && (
                                   <div>◆ Reached {rowMilestones.map((p) => `${p}%`).join(', ')} Goal Milestone</div>
                                 )}
@@ -637,21 +1245,27 @@ export function SalesTargetProgressCard({
                       }}
                     />
 
-                    {monthlyChartMode === 'monthly' ? (
+                    {breakdownChartMode === 'period' ? (
                       <>
-                        <Bar dataKey="actualWon" stackId="rev" name="Closed Won" radius={[3, 3, 0, 0]} maxBarSize={32}>
-                          {monthlyBreakdown.map((entry) => {
+                        <Bar
+                          dataKey="actualWon"
+                          stackId="rev"
+                          name="Closed Won"
+                          radius={[3, 3, 0, 0]}
+                          maxBarSize={viewMode === 'annual' ? 48 : 34}
+                        >
+                          {breakdownRows.map((entry) => {
                             const hasWonMilestone = entry.crossedMilestones.length > 0;
-                            const fill = entry.monthlyQuotaMet
+                            const fill = entry.quotaMet
                               ? '#10B981'
                               : hasWonMilestone
                                 ? '#4F46E5'
                                 : '#635BDB';
                             return (
                               <Cell
-                                key={entry.monthKey}
+                                key={entry.key}
                                 fill={fill}
-                                fillOpacity={selectedMonthKey && selectedMonthKey !== entry.monthKey ? 0.45 : 1}
+                                fillOpacity={selectedPeriodKey && selectedPeriodKey !== entry.key ? 0.45 : 1}
                               />
                             );
                           })}
@@ -663,18 +1277,18 @@ export function SalesTargetProgressCard({
                             name="Weighted Pipeline"
                             fill="#38BDF8"
                             radius={[3, 3, 0, 0]}
-                            maxBarSize={32}
+                            maxBarSize={viewMode === 'annual' ? 48 : 34}
                           />
                         )}
                         <Line
                           type="monotone"
-                          dataKey="monthlyTarget"
-                          name="Monthly Quota"
+                          dataKey="quota"
+                          name={`${VIEW_LABELS[viewMode]} Quota`}
                           stroke={quotaLineColor}
                           strokeWidth={2}
                           strokeDasharray="4 4"
                           dot={(dotProps: any) => {
-                            const row = dotProps?.payload as SalesGoalMonthlyPoint | undefined;
+                            const row = dotProps?.payload as NormalizedBreakdownRow | undefined;
                             if (!row) return <g key={dotProps.index} />;
                             const hitMilestone =
                               row.crossedMilestones.length > 0 ||
@@ -720,7 +1334,7 @@ export function SalesTargetProgressCard({
                           name="Cumulative Won"
                           fill="#635BDB"
                           radius={[3, 3, 0, 0]}
-                          maxBarSize={28}
+                          maxBarSize={viewMode === 'annual' ? 44 : 28}
                         />
                         {includeWeighted && (
                           <Line
@@ -755,7 +1369,7 @@ export function SalesTargetProgressCard({
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-xs bg-emerald-500" aria-hidden="true" />
-                    <span>Monthly Quota Met / Milestone</span>
+                    <span>Quota Met / Milestone</span>
                   </span>
                   {includeWeighted && (
                     <span className="inline-flex items-center gap-1.5">
@@ -768,21 +1382,28 @@ export function SalesTargetProgressCard({
                     <span>Quota Pace</span>
                   </span>
                 </div>
-                {activeMonthPoint && (
+                {activePeriodRow && (
                   <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                    {activeMonthPoint.month}: {activeMonthPoint.wonDealsCount} won · {activeMonthPoint.openDealsCount} open
+                    {activePeriodRow.shortLabel}: {activePeriodRow.wonDealsCount} won ·{' '}
+                    {activePeriodRow.openDealsCount} open
                   </span>
                 )}
               </div>
             </div>
 
-            {/* Interactive Monthly Breakdown Table */}
+            {/* Interactive Period Breakdown Table */}
             <div className="xl:col-span-5 xl:border-l xl:border-slate-200 xl:dark:border-slate-800 xl:pl-6">
               <div className="overflow-x-auto max-h-64 overflow-y-auto border-t border-slate-200 dark:border-slate-800">
                 <table className="w-full text-left border-collapse">
                   <thead className="sticky top-0 bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     <tr>
-                      <th className="py-2 pr-2 font-medium">Month</th>
+                      <th className="py-2 pr-2 font-medium">
+                        {viewMode === 'monthly'
+                          ? 'Month'
+                          : viewMode === 'quarterly'
+                            ? 'Quarter'
+                            : 'Year'}
+                      </th>
                       <th className="py-2 px-2 text-right font-medium">Quota</th>
                       <th className="py-2 px-2 text-right font-medium">
                         {includeWeighted ? 'Projected' : 'Won'}
@@ -792,20 +1413,22 @@ export function SalesTargetProgressCard({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-                    {monthlyBreakdown.map((m) => {
-                      const isSelected = selectedMonthKey === m.monthKey;
-                      const monthVal = includeWeighted ? m.projectedTotal : m.actualWon;
-                      const cumPct = includeWeighted ? m.cumulativeProjectedPct : m.cumulativeAttainmentPct;
-                      const wonHits = m.crossedMilestones;
+                    {breakdownRows.map((row) => {
+                      const isSelected = selectedPeriodKey === row.key;
+                      const periodVal = includeWeighted ? row.projectedTotal : row.actualWon;
+                      const cumPct = includeWeighted
+                        ? row.cumulativeProjectedPct
+                        : row.cumulativeAttainmentPct;
+                      const wonHits = row.crossedMilestones;
                       const projHits = includeWeighted
-                        ? m.projectedMilestones.filter((p) => !wonHits.includes(p))
+                        ? row.projectedMilestones.filter((p) => !wonHits.includes(p))
                         : [];
 
                       return (
                         <tr
-                          key={m.monthKey}
+                          key={row.key}
                           onClick={() =>
-                            setSelectedMonthKey((prev) => (prev === m.monthKey ? null : m.monthKey))
+                            setSelectedPeriodKey((prev) => (prev === row.key ? null : row.key))
                           }
                           className={`cursor-pointer transition-colors ${
                             isSelected
@@ -815,27 +1438,27 @@ export function SalesTargetProgressCard({
                         >
                           <td className="py-2 pr-2 whitespace-nowrap">
                             <span className="font-medium text-slate-900 dark:text-slate-100">
-                              {m.month}
+                              {row.shortLabel}
                             </span>
-                            {m.isCurrentMonth && (
+                            {row.isCurrent && (
                               <span className="ml-1.5 text-[10px] font-semibold text-[#635BDB] dark:text-[#A5B4FC]">
                                 Now
                               </span>
                             )}
                           </td>
                           <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                            {formatCurrency(m.monthlyTarget, true)}
+                            {formatCurrency(row.quota, true)}
                           </td>
                           <td
                             className={`py-2 px-2 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
-                              m.monthlyQuotaMet
+                              row.quotaMet
                                 ? 'text-emerald-600 dark:text-emerald-400'
-                                : monthVal > 0
+                                : periodVal > 0
                                   ? 'text-slate-900 dark:text-slate-100'
                                   : 'text-slate-400 dark:text-slate-600'
                             }`}
                           >
-                            {formatCurrency(monthVal, true)}
+                            {formatCurrency(periodVal, true)}
                           </td>
                           <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
                             {cumPct}%
@@ -850,7 +1473,7 @@ export function SalesTargetProgressCard({
                               <span className="font-medium text-sky-600 dark:text-sky-400">
                                 Proj. {projHits.map((p) => `${p}%`).join(' · ')}
                               </span>
-                            ) : m.monthlyQuotaMet ? (
+                            ) : row.quotaMet ? (
                               <span className="text-emerald-600 dark:text-emerald-400">✓ Quota</span>
                             ) : (
                               <span className="text-slate-300 dark:text-slate-600">—</span>
@@ -870,73 +1493,71 @@ export function SalesTargetProgressCard({
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           {/* Goal Progress Overview */}
           <div className="xl:col-span-5 space-y-4">
-            {activeGoal && (
-              <div className="space-y-1">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-display font-semibold text-slate-900 dark:text-slate-100 truncate">
-                      {activeGoal.title}
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      <span>{activeGoal.ownerName}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{activeGoal.period}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono tabular-nums">{activeGoal.daysRemaining}d left</span>
-                      <span aria-hidden="true">·</span>
-                      <span className={`font-semibold ${STATUS_TEXT_CLASS[activeGoal.status] || ''}`}>
-                        {activeGoal.status}
-                      </span>
-                    </div>
+            <div className="space-y-1">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-display font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    {activeGoal.title}
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    <span>{activeGoal.ownerName}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{activeGoal.period}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums">{activeGoal.daysRemaining}d left</span>
+                    <span aria-hidden="true">·</span>
+                    <span className={`font-semibold ${STATUS_TEXT_CLASS[activeGoal.status] || ''}`}>
+                      {activeGoal.status}
+                    </span>
                   </div>
-
-                  {canManageTargets && editingGoalId !== activeGoal.id && (
-                    <button
-                      type="button"
-                      onClick={() => beginEditGoal(activeGoal)}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-[#635BDB] hover:border-[#635BDB]/50 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BDB]"
-                      title="Adjust quota target amount"
-                    >
-                      <Pencil className="h-3 w-3" />
-                      <span>Adjust</span>
-                    </button>
-                  )}
                 </div>
 
-                {editingGoalId === activeGoal.id && (
-                  <form
-                    onSubmit={handleSaveGoalAmount}
-                    className="pt-2 flex flex-wrap items-center gap-2"
+                {canManageTargets && editingGoalId !== activeGoal.id && (
+                  <button
+                    type="button"
+                    onClick={() => beginEditGoal(activeGoal)}
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-[#635BDB] hover:border-[#635BDB]/50 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#635BDB]"
+                    title="Adjust quota target amount"
                   >
-                    <input
-                      type="number"
-                      min={1}
-                      step="1000"
-                      value={draftAmount}
-                      onChange={(e) => setDraftAmount(e.target.value)}
-                      aria-label="Target quota amount"
-                      className={`${CRM_INPUT} max-w-[180px] h-8 text-xs font-mono tabular-nums`}
-                    />
-                    <button
-                      type="submit"
-                      disabled={savingGoal}
-                      className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-[#635BDB] hover:bg-[#5249C9] text-white text-xs font-semibold disabled:opacity-50"
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      <span>{savingGoal ? 'Saving...' : 'Save'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingGoalId(null)}
-                      className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      <span>Cancel</span>
-                    </button>
-                  </form>
+                    <Pencil className="h-3 w-3" />
+                    <span>Adjust</span>
+                  </button>
                 )}
               </div>
-            )}
+
+              {editingGoalId === activeGoal.id && (
+                <form
+                  onSubmit={handleSaveGoalAmount}
+                  className="pt-2 flex flex-wrap items-center gap-2"
+                >
+                  <input
+                    type="number"
+                    min={1}
+                    step="1000"
+                    value={draftAmount}
+                    onChange={(e) => setDraftAmount(e.target.value)}
+                    aria-label="Target quota amount"
+                    className={`${CRM_INPUT} max-w-[180px] h-8 text-xs font-mono tabular-nums`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingGoal}
+                    className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-[#635BDB] hover:bg-[#5249C9] text-white text-xs font-semibold disabled:opacity-50"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    <span>{savingGoal ? 'Saving...' : 'Save'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingGoalId(null)}
+                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span>Cancel</span>
+                  </button>
+                </form>
+              )}
+            </div>
 
             {/* Hero Attainment Readout */}
             <div className="flex items-baseline justify-between gap-3">
@@ -1067,7 +1688,7 @@ export function SalesTargetProgressCard({
                   {formatCurrency(achievedAmt, true)}
                 </div>
                 <div className="text-[11px] text-slate-400 font-mono tabular-nums">
-                  {activeGoal?.wonDealsCount ?? 0} deals
+                  {activeGoal.wonDealsCount} deals
                 </div>
               </div>
               <div className="px-3">
@@ -1076,7 +1697,7 @@ export function SalesTargetProgressCard({
                   {formatCurrency(weightedAmt, true)}
                 </div>
                 <div className="text-[11px] text-slate-400 font-mono tabular-nums">
-                  {activeGoal?.openDealsCount ?? 0} open ({formatCurrency(openPipeAmt, true)})
+                  {activeGoal.openDealsCount} open ({formatCurrency(openPipeAmt, true)})
                 </div>
               </div>
               <div className="pl-3">

@@ -4,8 +4,9 @@ import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
+import { setMailerTransporterOverride } from '../src/config/mailer.js';
 import { DEFAULT_ROLE_PERMISSIONS } from '../src/constants/rbac.js';
-import { Deal, RolePermission, SalesTarget, User } from '../src/models/index.js';
+import { Deal, EmailLog, Notification, RolePermission, SalesTarget, User } from '../src/models/index.js';
 import { hashPassword, signAccessToken } from '../src/utils/jwt.js';
 
 const app = createApp();
@@ -129,6 +130,7 @@ describe('Team Sales Target Progress & Target Update API', () => {
   });
 
   after(async () => {
+    setMailerTransporterOverride(null);
     await mongoose.disconnect();
     if (mongoServer) await mongoServer.stop();
   });
@@ -280,5 +282,137 @@ describe('Team Sales Target Progress & Target Update API', () => {
       .send({ target_amount: 500000 });
     assert.equal(ok.status, 200);
     assert.equal(ok.body.data.target_amount, 500000);
+  });
+
+  it('computes quarterlyBreakdown & annualBreakdown and dispatches idempotent milestone celebration notifications and email alerts', async () => {
+    const year = new Date().getFullYear();
+    const sentEmails = [];
+    setMailerTransporterOverride({
+      sendMail: async (payload) => {
+        sentEmails.push({ to: payload.to, subject: payload.subject, html: payload.html });
+        return { messageId: `<milestone-${sentEmails.length}@sosapient.test>` };
+      },
+    });
+
+    const alertTarget = await SalesTarget.create({
+      title: `FY ${year} Celebration Test Quota`,
+      scope: 'Individual',
+      period: 'Yearly',
+      period_label: `FY ${year}`,
+      start_date: `${year}-01-01`,
+      end_date: `${year}-12-31`,
+      target_amount: 200000,
+      assigned_user_id: users.exec._id,
+      assigned_manager_id: users.manager._id,
+      milestone_alerts_enabled: true,
+      milestone_email_alerts_enabled: true,
+      milestone_thresholds: [25, 50, 75, 100],
+      additional_alert_emails: ['vp.celebrate@sosapient.test'],
+      created_by: users.admin._id,
+    });
+
+    // Clear any prior dispatches on alertTarget and trigger a Won deal creation via API
+    // First check existing Won deals assigned to users.exec in this suite:
+    // DL-TP-01 (250k) + DL-TP-M1 (80k) + DL-TP-M2 (110k) = 440k -> already >= 100% of 200k!
+    const evalRes = await request(app)
+      .post(`/api/v1/targets/${alertTarget._id}/evaluate-milestones`)
+      .set('Authorization', `Bearer ${tokens.admin}`);
+    assert.equal(evalRes.status, 200);
+    assert.equal(evalRes.body.data.dispatchedCount, 4);
+
+    // Notifications created for Admin, Manager, and Exec per threshold (3 users * 4 thresholds = 12)
+    const notifCount = await Notification.countDocuments({
+      event_type: 'TARGET_MILESTONE_REACHED',
+      entity_type: 'sales_target',
+      entity_id: String(alertTarget._id),
+    });
+    assert.equal(notifCount, 12);
+
+    // Emails sent to admin + manager + exec + additional_alert_emails (4 recipients * 4 milestones = 16)
+    assert.equal(sentEmails.length, 16);
+    assert.ok(sentEmails.some((e) => e.to === 'vp.celebrate@sosapient.test'));
+    assert.ok(sentEmails.some((e) => e.subject.includes('Milestone Reached:')));
+
+    const loggedCount = await EmailLog.countDocuments({
+      email_type: 'system',
+      subject: { $regex: /Celebration Test Quota/ },
+      status: 'Sent',
+    });
+    assert.equal(loggedCount, 16);
+
+    // Re-evaluating or loading dashboard must be 100% idempotent (0 new emails/notifications)
+    const secondEval = await request(app)
+      .post(`/api/v1/targets/${alertTarget._id}/evaluate-milestones`)
+      .set('Authorization', `Bearer ${tokens.admin}`);
+    assert.equal(secondEval.status, 200);
+    assert.equal(secondEval.body.data.dispatchedCount, 0);
+    assert.equal(sentEmails.length, 16);
+
+    // Dashboard overview exposes quarterlyBreakdown, annualBreakdown, alertConfig, and milestoneDispatches
+    const dashRes = await request(app)
+      .get('/api/v1/dashboard/overview?scope=company&range=all')
+      .set('Authorization', `Bearer ${tokens.admin}`);
+    assert.equal(dashRes.status, 200);
+    const goal = dashRes.body.data.teamTargetProgress.goals.find(
+      (g) => g.id === String(alertTarget._id)
+    );
+    assert.ok(goal);
+    assert.equal(goal.quarterlyBreakdown.length, 4);
+    assert.equal(goal.annualBreakdown.length, 1);
+    assert.equal(goal.annualBreakdown[0].periodTarget, 200000);
+    assert.equal(goal.milestoneDispatches.length, 4);
+    assert.equal(goal.alertConfig.milestoneEmailAlertsEnabled, true);
+    assert.deepEqual(goal.alertConfig.additionalAlertEmails, ['vp.celebrate@sosapient.test']);
+
+    // Verify deal stage transition to Closed Won also triggers milestone evaluation automatically
+    const freshTarget = await SalesTarget.create({
+      title: `FY ${year} Stage Trigger Quota`,
+      scope: 'Individual',
+      period: 'Yearly',
+      period_label: `FY ${year}`,
+      start_date: `${year}-01-01`,
+      end_date: `${year}-12-31`,
+      target_amount: 1000000,
+      assigned_user_id: users.exec._id,
+      assigned_manager_id: users.manager._id,
+      milestone_alerts_enabled: true,
+      milestone_email_alerts_enabled: true,
+      milestone_thresholds: [25, 50, 75, 100],
+      created_by: users.admin._id,
+    });
+
+    // At 440k / 1,000k = 44% -> 25% dispatched on creation; close a 100k deal to cross 50% (540k = 54%)
+    const stageDeal = await Deal.create({
+      deal_code: 'DL-TP-STG1',
+      deal_title: 'Stage Milestone Crossing Deal',
+      company_name: 'Orbit Tech',
+      contact_person: 'Sanya Gupta',
+      deal_value: 100000,
+      pipeline_stage: 'Negotiation',
+      deal_status: 'Open',
+      probability: 80,
+      assigned_to: users.exec._id,
+      assigned_manager: users.manager._id,
+    });
+
+    const stageRes = await request(app)
+      .patch(`/api/v1/deals/${stageDeal._id}/stage`)
+      .set('Authorization', `Bearer ${tokens.exec}`)
+      .send({ pipeline_stage: 'Closed Won' });
+    assert.equal(stageRes.status, 200);
+
+    const updatedFresh = await SalesTarget.findById(freshTarget._id).lean();
+    assert.deepEqual(
+      updatedFresh.milestone_dispatches.map((d) => d.pct).sort((a, b) => a - b),
+      [25, 50]
+    );
+
+    // Non-managers cannot call manual evaluate endpoint
+    const execDenied = await request(app)
+      .post(`/api/v1/targets/${alertTarget._id}/evaluate-milestones`)
+      .set('Authorization', `Bearer ${tokens.exec}`);
+    assert.equal(execDenied.status, 403);
+
+    setMailerTransporterOverride(null);
   });
 });
