@@ -2,7 +2,10 @@ import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { env } from '../../../config/env.js';
 
 function getGeminiApiKey() {
-  return process.env.GEMINI_API_KEY?.trim() || env.ai.geminiApiKey || '';
+  if (Object.prototype.hasOwnProperty.call(process.env, 'GEMINI_API_KEY')) {
+    return String(process.env.GEMINI_API_KEY || '').trim();
+  }
+  return env.ai.geminiApiKey || '';
 }
 
 function createGeminiClient() {
@@ -42,7 +45,7 @@ function normalizeGeminiError(error) {
     err.statusCode = 503;
     return err;
   }
-  if (/abort|timeout|ETIMEDOUT/i.test(msg)) {
+  if (/abort|timeout|timed out|ETIMEDOUT/i.test(msg)) {
     const err = new Error('AI response timed out. Please try a shorter or more specific CRM question.');
     err.code = 'AI_TIMEOUT';
     err.statusCode = 504;
@@ -195,3 +198,69 @@ export async function embedTextsWithGemini({
     throw normalizeGeminiError(error);
   }
 }
+
+export async function generateStructuredJsonWithGemini({
+  systemInstruction,
+  prompt,
+  responseSchema,
+  model = env.ai.model || 'gemini-4-hydrogen',
+  timeoutMs = env.ai.requestTimeoutMs,
+}) {
+  const ai = createGeminiClient();
+  let timer = null;
+
+  try {
+    const config = {
+      systemInstruction,
+      responseMimeType: 'application/json',
+    };
+
+    if (responseSchema) {
+      config.responseSchema = responseSchema;
+    }
+
+    if (isHydrogenFamily(model)) {
+      config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+    }
+
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const timeoutErr = new Error('AI structured generation timed out.');
+        timeoutErr.code = 'AI_TIMEOUT';
+        timeoutErr.statusCode = 504;
+        reject(timeoutErr);
+      }, timeoutMs);
+    });
+
+    const response = await Promise.race([
+      ai.models.generateContent({
+        model,
+        contents: prompt,
+        config,
+      }),
+      timeoutPromise,
+    ]);
+
+    const rawText = String(response?.text || '').trim();
+    const cleaned = rawText
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    const parsed = JSON.parse(cleaned || '{}');
+    const usageMeta = response?.usageMetadata || {};
+
+    return {
+      data: parsed,
+      usage: {
+        promptTokens: Number(usageMeta.promptTokenCount) || 0,
+        completionTokens: Number(usageMeta.candidatesTokenCount) || 0,
+        totalTokens: Number(usageMeta.totalTokenCount) || 0,
+      },
+    };
+  } catch (error) {
+    throw normalizeGeminiError(error);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+

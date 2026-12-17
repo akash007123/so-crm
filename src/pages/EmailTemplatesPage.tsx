@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '../api/client';
+import { EmailSequencesTab } from '../components/emails/EmailSequencesTab';
 import {
   EMAIL_MERGE_VARIABLES,
   EMAIL_TEMPLATE_CATEGORIES,
@@ -63,7 +64,8 @@ const EMPTY_TEMPLATE_FORM = {
 
 export function EmailTemplatesPage({ externalSearch = '' }: { externalSearch?: string }) {
   const { user, hasPermission } = useAuth();
-  const [activeTab, setActiveTab] = useState<'templates' | 'history'>('templates');
+  const [activeTab, setActiveTab] = useState<'templates' | 'sequences' | 'history'>('templates');
+  const [sequenceCounts, setSequenceCounts] = useState({ sequences: 0, activeEnrollments: 0 });
 
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
   const [templatesLoading, setTemplatesLoading] = useState(true);
@@ -133,6 +135,18 @@ export function EmailTemplatesPage({ externalSearch = '' }: { externalSearch?: s
   useEffect(() => {
     loadLogs();
   }, [directionFilter, historySearch]);
+
+  useEffect(() => {
+    apiFetch<{ items: Array<{ active_enrollments?: number }> }>('/emails/sequences')
+      .then((res) => {
+        const items = res.items || [];
+        setSequenceCounts({
+          sequences: items.length,
+          activeEnrollments: items.reduce((sum, s) => sum + (s.active_enrollments || 0), 0),
+        });
+      })
+      .catch(() => {});
+  }, []);
 
   const previewVars = useMemo(
     () => ({
@@ -256,10 +270,22 @@ export function EmailTemplatesPage({ externalSearch = '' }: { externalSearch?: s
   return (
     <div className="space-y-4">
       <ModuleHeader
-        title="Emails & Templates"
-        count={activeTab === 'templates' ? templates.length : logs.length}
-        countLabel={activeTab === 'templates' ? 'templates' : 'emails'}
-        subtitle="Build reusable outreach templates with dynamic merge fields and inspect complete lead email logs."
+        title="Emails, Sequences & Templates"
+        count={
+          activeTab === 'templates'
+            ? templates.length
+            : activeTab === 'sequences'
+              ? sequenceCounts.sequences
+              : logs.length
+        }
+        countLabel={
+          activeTab === 'templates'
+            ? 'templates'
+            : activeTab === 'sequences'
+              ? 'sequences'
+              : 'emails'
+        }
+        subtitle="Build reusable outreach templates, configure stage-triggered multi-step follow-up sequences, and inspect lead email logs."
         actions={
           <>
             <button type="button" onClick={openCreateTemplate} className={CRM_BTN_SECONDARY}>
@@ -292,6 +318,12 @@ export function EmailTemplatesPage({ externalSearch = '' }: { externalSearch?: s
             subtext: 'Shared workspace & personal drafts',
           },
           {
+            label: 'Automated Sequences',
+            value: sequenceCounts.sequences,
+            subtext: `${sequenceCounts.activeEnrollments} active lead enrollments`,
+            tone: 'sky',
+          },
+          {
             label: 'Outbound Emails Logged',
             value: outboundCount,
             subtext: 'Synced to lead timelines',
@@ -300,7 +332,7 @@ export function EmailTemplatesPage({ externalSearch = '' }: { externalSearch?: s
           {
             label: 'Inbound Replies Logged',
             value: inboundCount,
-            subtext: 'Prospect responses tracked',
+            subtext: 'Auto-pauses active sequences',
             tone: 'emerald',
           },
         ]}
@@ -308,9 +340,10 @@ export function EmailTemplatesPage({ externalSearch = '' }: { externalSearch?: s
 
       <ViewTabsBar
         activeId={activeTab}
-        onChange={(id) => setActiveTab(id as 'templates' | 'history')}
+        onChange={(id) => setActiveTab(id as 'templates' | 'sequences' | 'history')}
         tabs={[
           { id: 'templates', label: 'Template Library', count: templates.length },
+          { id: 'sequences', label: 'Automated Sequences', count: sequenceCounts.sequences },
           { id: 'history', label: 'Contact Email History', count: logs.length },
         ]}
       />
@@ -338,7 +371,7 @@ export function EmailTemplatesPage({ externalSearch = '' }: { externalSearch?: s
             ))}
           </select>
         </FilterToolbar>
-      ) : (
+      ) : activeTab === 'history' ? (
         <FilterToolbar
           search={historySearch}
           onSearchChange={setHistorySearch}
@@ -360,6 +393,16 @@ export function EmailTemplatesPage({ externalSearch = '' }: { externalSearch?: s
             <option value="Inbound">Inbound Replies</option>
           </select>
         </FilterToolbar>
+      ) : null}
+
+      {/* AUTOMATED SEQUENCES TAB */}
+      {activeTab === 'sequences' && (
+        <EmailSequencesTab
+          templates={templates}
+          externalSearch={externalSearch}
+          onEmailsChanged={loadLogs}
+          onCountsChange={setSequenceCounts}
+        />
       )}
 
       {/* TEMPLATE LIBRARY TAB */}

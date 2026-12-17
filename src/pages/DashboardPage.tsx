@@ -55,7 +55,12 @@ import {
   StatusLabel,
 } from '../components/ui/Primitives';
 import { useAuth } from '../context/AuthContext';
-import type { PageId } from '../types/crm';
+import { AiDailyBriefCard } from '../components/ai-assistant/AiDailyBriefCard';
+import { PipelineMonthlyForecastChart } from '../components/dashboard/PipelineMonthlyForecastChart';
+import { RevenueForecastWidget } from '../components/dashboard/RevenueForecastWidget';
+import { SalesTargetProgressCard } from '../components/dashboard/SalesTargetProgressCard';
+import { subscribeCrmSocketEvents } from '../services/socketClient';
+import type { NotificationItem, PageId } from '../types/crm';
 
 const STATUS_BAR_COLORS = ['#635BDB', '#0EA5E9', '#10B981', '#F59E0B', '#F97316', '#16A34A', '#EF4444'];
 const SOURCE_COLORS = ['#635BDB', '#0EA5E9', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899'];
@@ -68,7 +73,13 @@ const SPAN_LABELS: Record<WidgetSpan, string> = {
   '12': 'Full',
 };
 
-export function DashboardPage({ onNavigate }: { onNavigate: (page: PageId) => void }) {
+export function DashboardPage({
+  onNavigate,
+  onOpenNotification,
+}: {
+  onNavigate: (page: PageId) => void;
+  onOpenNotification?: (notif: Pick<NotificationItem, 'entity_type' | 'entity_id'>) => void;
+}) {
   const { user, theme, hasPermission } = useAuth();
   const [scope, setScope] = useState<string>(() => {
     if (user?.role === 'HR') return 'hr';
@@ -107,6 +118,37 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: PageId) => vo
   }, [scope, range]);
 
   useEffect(() => {
+    if (user?.role !== 'Admin') return;
+    const unsubscribe = subscribeCrmSocketEvents({
+      onCrmActivity: (activity) => {
+        if (!activity?.id) return;
+        setData((prev: any) => {
+          if (!prev) return prev;
+          const existing = prev.recentCrmActivities || [];
+          if (existing.some((x: any) => x.id === activity.id)) return prev;
+          return {
+            ...prev,
+            recentCrmActivities: [activity, ...existing].slice(0, 10),
+          };
+        });
+      },
+      onNotificationNew: ({ notification }) => {
+        if (!notification?.id) return;
+        setData((prev: any) => {
+          if (!prev) return prev;
+          const existing = prev.recentCrmActivities || [];
+          if (existing.some((x: any) => x.id === notification.id)) return prev;
+          return {
+            ...prev,
+            recentCrmActivities: [notification, ...existing].slice(0, 10),
+          };
+        });
+      },
+    });
+    return () => unsubscribe();
+  }, [user?.role]);
+
+  useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
@@ -115,9 +157,13 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: PageId) => vo
         );
         if (!cancelled && res?.layout) {
           const def = getDefaultLayout(layoutScope);
+          const mergedWidgetOrder = Array.from(
+            new Set([...(res.layout.widgetOrder || []), ...def.widgetOrder])
+          );
           setLayout({
             ...def,
             ...res.layout,
+            widgetOrder: mergedWidgetOrder,
             widgetSpans: { ...def.widgetSpans, ...(res.layout.widgetSpans || {}) },
           });
         }
@@ -775,6 +821,13 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: PageId) => vo
   const visibleSalesWidgets = layout.widgetOrder.filter((id) => {
     if (layout.hiddenWidgets.includes(id)) return false;
     if (id === 'w_exec_perf' && !(data?.executivePerformance || []).length) return false;
+    if (
+      id === 'w_recent_crm_activity' &&
+      user?.role !== 'Admin' &&
+      !(data?.recentCrmActivities || []).length
+    ) {
+      return false;
+    }
     return true;
   });
 
@@ -897,6 +950,114 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: PageId) => vo
   const renderSalesWidgetById = (id: string, idx: number) => {
     const meta = SALES_WIDGET_CATALOG.find((w) => w.id === id);
     const defaultSpan = meta?.defaultSpan || '6';
+
+    if (id === 'w_target_progress') {
+      return renderDraggableWidget(
+        id,
+        idx,
+        visibleSalesWidgets.length,
+        defaultSpan,
+        'Sales Target Progress & Team Goal Attainment',
+        'Live revenue quota progress, expected time pace, and individual contributor breakdown',
+        <div className="flex items-center gap-3 whitespace-nowrap">
+          <button
+            type="button"
+            onClick={() => onNavigate('targets')}
+            className="text-xs font-medium text-[#635BDB] dark:text-[#A5B4FC] hover:underline whitespace-nowrap"
+          >
+            Manage Targets
+          </button>
+          <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => onNavigate('deals')}
+            className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:underline whitespace-nowrap"
+          >
+            Closed Deals
+          </button>
+        </div>,
+        <SalesTargetProgressCard
+          progress={data?.teamTargetProgress}
+          canManageTargets={hasPermission('targets:manage')}
+          theme={theme}
+          onNavigate={onNavigate}
+          onTargetUpdated={() => loadDashboard(scope, range)}
+        />
+      );
+    }
+
+    if (id === 'w_pipeline_forecast') {
+      const startLabel = data?.pipelineForecast?.startMonth || '';
+      const endLabel = data?.pipelineForecast?.endMonth || '';
+      const subtitleRange =
+        startLabel && endLabel
+          ? `Expected weighted & unweighted pipeline by close month (${startLabel} – ${endLabel})`
+          : 'Expected weighted & unweighted pipeline values projected by month';
+      return renderDraggableWidget(
+        id,
+        idx,
+        visibleSalesWidgets.length,
+        defaultSpan,
+        'Forecasted Pipeline Revenue by Month',
+        subtitleRange,
+        <div className="flex items-center gap-3 whitespace-nowrap">
+          <button
+            type="button"
+            onClick={() => onNavigate('pipeline')}
+            className="text-xs font-medium text-[#635BDB] dark:text-[#A5B4FC] hover:underline whitespace-nowrap"
+          >
+            Open Pipeline
+          </button>
+          <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => onNavigate('analytics')}
+            className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:underline whitespace-nowrap"
+          >
+            Full Forecast
+          </button>
+        </div>,
+        <PipelineMonthlyForecastChart
+          forecast={data?.pipelineForecast}
+          theme={theme}
+          onNavigate={onNavigate}
+        />
+      );
+    }
+
+    if (id === 'w_revenue_forecast') {
+      const fy = data?.revenueForecast?.fiscalYear || new Date().getFullYear();
+      return renderDraggableWidget(
+        id,
+        idx,
+        visibleSalesWidgets.length,
+        defaultSpan,
+        `Q3 & Q4 Revenue Forecast Milestones (FY ${fy})`,
+        'Closed-won revenue plus probability-weighted open pipeline against Q3 and Q4 targets',
+        <div className="flex items-center gap-3 whitespace-nowrap">
+          <button
+            type="button"
+            onClick={() => onNavigate('pipeline')}
+            className="text-xs font-medium text-[#635BDB] dark:text-[#A5B4FC] hover:underline whitespace-nowrap"
+          >
+            Open Pipeline
+          </button>
+          <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => onNavigate('targets')}
+            className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:underline whitespace-nowrap"
+          >
+            Targets
+          </button>
+        </div>,
+        <RevenueForecastWidget
+          forecast={data?.revenueForecast}
+          theme={theme}
+          onNavigate={onNavigate}
+        />
+      );
+    }
 
     if (id === 'w_revenue_trend') {
       return renderDraggableWidget(
@@ -1243,6 +1404,89 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: PageId) => vo
       );
     }
 
+    if (id === 'w_recent_crm_activity') {
+      const feed: any[] = data?.recentCrmActivities || [];
+      return renderDraggableWidget(
+        id,
+        idx,
+        visibleSalesWidgets.length,
+        defaultSpan,
+        'Recent CRM Activity',
+        'Live lead status updates, conversions, and team assignments',
+        <button
+          type="button"
+          onClick={() => onNavigate('notifications')}
+          className="text-xs font-medium text-[#635BDB] dark:text-[#A5B4FC] hover:underline whitespace-nowrap"
+        >
+          All Alerts
+        </button>,
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          {feed.length === 0 ? (
+            <p className="p-6 text-xs text-slate-500 text-center">
+              No recent CRM lead activity recorded yet.
+            </p>
+          ) : (
+            feed.map((act: any) => {
+              const meta = act.metadata || {};
+              const prevStatus = meta.previousStatus || meta.oldStatus;
+              const transition =
+                prevStatus && meta.newStatus
+                  ? `${prevStatus} → ${meta.newStatus}`
+                  : act.event_type === 'LEAD_CONVERTED'
+                    ? 'Converted to Deal'
+                    : null;
+              const clickable = Boolean(act.entity_id && onOpenNotification);
+              return (
+                <div
+                  key={act.id}
+                  onClick={() => {
+                    if (clickable) {
+                      onOpenNotification?.({
+                        entity_type: act.entity_type,
+                        entity_id: act.entity_id,
+                      });
+                    }
+                  }}
+                  className={`px-5 py-3 flex items-start justify-between gap-4 ${
+                    clickable
+                      ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                      : ''
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        {act.title}
+                      </p>
+                      {transition && (
+                        <span className="text-[11px] font-medium text-[#635BDB] dark:text-[#A5B4FC]">
+                          {transition}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 truncate">
+                      {act.message}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    {act.actor_name && (
+                      <p className="text-[11px] font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                        {act.actor_name}
+                      </p>
+                    )}
+                    <p className="text-[11px] font-mono tabular-nums text-slate-400 mt-0.5 whitespace-nowrap">
+                      {formatShortDate(act.created_at)}
+                    </p>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>,
+        true
+      );
+    }
+
     return null;
   };
 
@@ -1318,6 +1562,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: PageId) => vo
       />
 
       {renderCustomizeBanner()}
+
+      {/* AI Daily Work & Follow-Up Briefing */}
+      <AiDailyBriefCard onNavigate={onNavigate} />
 
       {/* Drag-and-Drop Reorderable KPI Metric Cards */}
       {visibleSalesKpis.length > 0 && (

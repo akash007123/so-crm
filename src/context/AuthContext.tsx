@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { API_BASE, apiFetch, setAccessToken, unwrapApiPayload } from '../api/client';
+import { disconnectCrmSocket } from '../services/socketClient';
 import type { AssignableUser, AuthUser } from '../types/crm';
 
 interface AuthContextValue {
@@ -11,6 +12,7 @@ interface AuthContextValue {
   login: (email: string, password: string, rememberMe?: boolean) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  completePasswordChange: (currentPassword: string, newPassword: string) => Promise<void>;
   hasPermission: (perm: string) => boolean;
 }
 
@@ -102,7 +104,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [refreshProfile]
   );
 
+  const completePasswordChange = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      const res = await apiFetch<{ accessToken?: string; user?: AuthUser }>('/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      if (res?.accessToken) {
+        setAccessToken(res.accessToken);
+      }
+      if (res?.user) {
+        setUser(res.user);
+      }
+      try {
+        await refreshProfile();
+      } catch {
+        if (res?.user) {
+          setUser({ ...res.user, must_change_password: false });
+        }
+      }
+    },
+    [refreshProfile]
+  );
+
   const logout = useCallback(async () => {
+    disconnectCrmSocket();
     try {
       await apiFetch('/auth/logout', { method: 'POST' }, false);
     } catch {
@@ -132,6 +158,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         login,
         logout,
         refreshProfile,
+        completePasswordChange,
         hasPermission,
       }}
     >

@@ -5,13 +5,27 @@ import { SCORING_CATEGORIES, SCORING_FIELDS, SCORING_OPERATORS } from '../consta
 export const createUserSchema = z.object({
   first_name: z.string().trim().min(1).max(60),
   last_name: z.string().trim().min(1).max(60),
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(60)
+    .regex(/^[a-z0-9._-]*$/, 'Username can only contain letters, numbers, dots, underscores, and hyphens.')
+    .optional()
+    .default(''),
   email: z.string().trim().email(),
   mobile: z.string().trim().max(30).optional().default(''),
-  password: z.string().min(8).max(100),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters.')
+    .max(100)
+    .optional()
+    .or(z.literal('')),
   role: z.enum(USER_ROLES),
   department: z.string().trim().max(80).optional().default('Sales'),
   designation: z.string().trim().max(100).optional().default('Executive'),
   manager_id: z.string().trim().optional().nullable(),
+  send_welcome_email: z.boolean().optional().default(true),
 });
 
 export const updateUserSchema = z.object({
@@ -47,15 +61,51 @@ export const scoringRuleSchema = z.object({
 
 export const scoringRuleUpdateSchema = scoringRuleSchema.partial();
 
+const emailEngagementConfigSchema = z.object({
+  enabled: z.boolean(),
+  outboundEmailPoints: z.coerce.number().int().min(0).max(50),
+  inboundReplyPoints: z.coerce.number().int().min(0).max(100),
+  replyRateBonusThresholdPct: z.coerce.number().int().min(0).max(100),
+  replyRateBonusPoints: z.coerce.number().int().min(0).max(50),
+  maxEmailPoints: z.coerce.number().int().min(0).max(100),
+});
+
+const dealSizeConfigSchema = z
+  .object({
+    enabled: z.boolean(),
+    useLinkedDealValue: z.boolean(),
+    smallThreshold: z.coerce.number().min(0).max(100000000),
+    smallPoints: z.coerce.number().int().min(0).max(100),
+    midThreshold: z.coerce.number().min(0).max(100000000),
+    midPoints: z.coerce.number().int().min(0).max(100),
+    enterpriseThreshold: z.coerce.number().min(0).max(100000000),
+    enterprisePoints: z.coerce.number().int().min(0).max(100),
+    strategicThreshold: z.coerce.number().min(0).max(100000000),
+    strategicPoints: z.coerce.number().int().min(0).max(100),
+    maxDealPoints: z.coerce.number().int().min(0).max(100),
+  })
+  .refine(
+    (ds) =>
+      ds.smallThreshold <= ds.midThreshold &&
+      ds.midThreshold <= ds.enterpriseThreshold &&
+      ds.enterpriseThreshold <= ds.strategicThreshold,
+    {
+      message: 'Deal size thresholds must increase from Small to Mid-Market, Enterprise, and Strategic.',
+    }
+  );
+
 export const scoringConfigSchema = z
   .object({
     enabled: z.boolean(),
-    hotThreshold: z.coerce.number().int().min(20).max(100),
+    urgentThreshold: z.coerce.number().int().min(30).max(100).optional().default(85),
+    hotThreshold: z.coerce.number().int().min(20).max(99),
     warmThreshold: z.coerce.number().int().min(5).max(95),
     autoSyncPriority: z.boolean(),
+    emailEngagement: emailEngagementConfigSchema.optional(),
+    dealSize: dealSizeConfigSchema.optional(),
   })
-  .refine((d) => d.hotThreshold > d.warmThreshold, {
-    message: 'Hot prospect threshold must be higher than the Warm threshold.',
+  .refine((d) => d.urgentThreshold > d.hotThreshold && d.hotThreshold > d.warmThreshold, {
+    message: 'Thresholds must follow Urgent > Hot > Warm order.',
   });
 
 export const dashboardLayoutSchema = z.object({

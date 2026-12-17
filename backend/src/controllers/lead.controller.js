@@ -13,10 +13,14 @@ import {
 } from '../models/index.js';
 import { canAccessLeadRecord, getTeamUserIds } from '../middleware/auth.middleware.js';
 import { createNotification, writeAuditLog } from '../services/audit.service.js';
+import { notifyAdminsCrmActivity } from '../services/notification.service.js';
+import { formatINR } from '../utils/currency.js';
 import {
   calculateEngagementMetricsFromRecords,
   predictLeadConversionWithAi,
 } from '../services/aiLeadScoring.service.js';
+import { fireAiAutomationEvent } from '../services/ai/intelligence/automationEngineService.js';
+import { handleLeadStageSequenceTransition } from '../services/emailSequence.service.js';
 import {
   assignLeadsToExecutive,
   buildLeadScopeFilter,
@@ -1027,11 +1031,22 @@ export const createLead = asyncHandler(async (req, res) => {
     if (String(ownerId) !== user.id) {
       await createNotification({
         userId: ownerId,
+        actorId: user._id,
+        actorName: `${user.first_name} ${user.last_name}`.trim(),
+        eventType: 'LEAD_ASSIGNED',
         title: 'New Lead Assigned',
         message: `${user.first_name} ${user.last_name} assigned ${d.first_name} ${d.last_name} (${d.company_name}) to you.`,
         type: 'info',
         entityType: 'lead',
         entityId: created._id,
+        metadata: {
+          leadId: String(created._id),
+          leadCode,
+          leadName: `${d.first_name} ${d.last_name}`.trim(),
+          companyName: d.company_name,
+          newStatus: created.lead_status,
+          action: 'Lead Assigned',
+        },
       });
     }
   }
@@ -1054,7 +1069,28 @@ export const createLead = asyncHandler(async (req, res) => {
   });
 
   const scored = await scoreSingleLead(created._id);
-  return sendSuccess(res, scored?.lead?.toJSON() || created.toJSON(), { statusCode: 201 });
+  const finalLead = scored?.lead || created;
+  fireAiAutomationEvent({
+    trigger: 'lead_created',
+    targetType: 'lead',
+    targetRecord: finalLead,
+    user,
+  }).catch(() => {});
+  if (ownerId) {
+    fireAiAutomationEvent({
+      trigger: 'lead_assigned',
+      targetType: 'lead',
+      targetRecord: finalLead,
+      user,
+    }).catch(() => {});
+  }
+  await handleLeadStageSequenceTransition({
+    lead: finalLead,
+    previousStage: null,
+    nextStage: finalLead.lead_status,
+    actorUser: user,
+  }).catch(() => {});
+  return sendSuccess(res, finalLead.toJSON(), { statusCode: 201 });
 });
 
 export const getLeadDetail = asyncHandler(async (req, res) => {
@@ -1181,6 +1217,7 @@ export const updateLead = asyncHandler(async (req, res) => {
   }
 
   const prevStatus = existing.lead_status;
+  const prevBudget = Number(existing.estimated_budget || 0);
   const updatableFields = [
     'first_name',
     'last_name',
@@ -1226,6 +1263,9 @@ export const updateLead = asyncHandler(async (req, res) => {
   existing.updated_by = user._id;
   await existing.save();
 
+  const actorFullName = `${user.first_name} ${user.last_name}`.trim();
+  const leadFullName = `${existing.first_name} ${existing.last_name}`.trim();
+
   if (ownerChanged) {
     await LeadAssignmentHistory.create({
       lead_id: existing._id,
@@ -1242,11 +1282,118 @@ export const updateLead = asyncHandler(async (req, res) => {
 
     await createNotification({
       userId: existing.assigned_to,
+      actorId: user._id,
+      actorName: actorFullName,
+      eventType: actionType === 'REASSIGNED' ? 'LEAD_REASSIGNED' : 'LEAD_ASSIGNED',
       title: actionType === 'REASSIGNED' ? 'Lead Reassigned to You' : 'New Lead Assigned',
-      message: `${existing.first_name} ${existing.last_name} (${existing.company_name}) was assigned to you by ${user.first_name} ${user.last_name}.`,
+      message: `${leadFullName} (${existing.company_name}) was assigned to you by ${actorFullName}.`,
       type: 'info',
       entityType: 'lead',
       entityId: existing._id,
+      metadata: {
+        leadId: String(existing._id),
+        leadCode: existing.lead_code,
+        leadName: leadFullName,
+        companyName: existing.company_name,
+        action: actionType === 'REASSIGNED' ? 'Lead Reassigned' : 'Lead Assigned',
+      },
+    });
+
+    await notifyAdminsCrmActivity({
+      actor: user,
+      excludeActor: user.role === 'Admin',
+      eventType: actionType === 'REASSIGNED' ? 'LEAD_REASSIGNED' : 'LEAD_ASSIGNED',
+      title:
+        actionType === 'REASSIGNED'
+          ? `Lead Reassigned · ${leadFullName}`
+          : `Lead Assigned · ${leadFullName}`,
+      message: `${actorFullName} (${user.role}) ${
+        actionType === 'REASSIGNED' ? 'reassigned' : 'assigned'
+      } ${leadFullName} (${existing.company_name}).`,
+      type: 'info',
+      entityType: 'lead',
+      entityId: existing._id,
+      metadata: {
+        leadId: String(existing._id),
+        leadCode: existing.lead_code,
+        leadName: leadFullName,
+        companyName: existing.company_name,
+        previousOwnerId: previousOwner,
+        newOwnerId: String(existing.assigned_to),
+        action: actionType === 'REASSIGNED' ? 'Lead Reassigned' : 'Lead Assigned',
+        timestamp: now.toISOString(),
+      },
+    });
+  }
+
+  if (prevStatus !== existing.lead_status) {
+    const nextStatus = existing.lead_status;
+    const isLost = nextStatus === 'Lost';
+    const isConverted = nextStatus === 'Converted';
+    const eventType = isLost
+      ? 'LEAD_LOST'
+      : isConverted
+        ? 'LEAD_CONVERTED'
+        : 'LEAD_STATUS_CHANGED';
+    const priority =
+      isLost || isConverted || ['Qualified', 'Negotiation'].includes(nextStatus)
+        ? 'high'
+        : 'normal';
+    const type = isLost ? 'alert' : isConverted ? 'success' : 'info';
+
+    await notifyAdminsCrmActivity({
+      actor: user,
+      excludeActor: user.role === 'Admin',
+      eventType,
+      priority,
+      type,
+      title: isLost
+        ? `Lead Marked Lost · ${leadFullName}`
+        : isConverted
+          ? `Lead Converted · ${leadFullName}`
+          : `Lead Status Updated · ${leadFullName}`,
+      message: `${actorFullName} (${user.role}) updated ${leadFullName} (${existing.company_name}) from ${prevStatus} to ${nextStatus}.`,
+      entityType: 'lead',
+      entityId: existing._id,
+      dedupeKeyPrefix: isConverted ? `lead_converted:${existing._id}` : '',
+      metadata: {
+        leadId: String(existing._id),
+        leadCode: existing.lead_code,
+        leadName: leadFullName,
+        companyName: existing.company_name,
+        previousStatus: prevStatus,
+        newStatus: nextStatus,
+        action: isLost ? 'Lead Marked Lost' : isConverted ? 'Lead Converted' : 'Status Updated',
+        salesExecutiveId: user.id,
+        salesExecutiveName: actorFullName,
+        salesExecutiveRole: user.role,
+        timestamp: now.toISOString(),
+      },
+    });
+  } else if (
+    body.estimated_budget !== undefined &&
+    Number(existing.estimated_budget || 0) !== prevBudget
+  ) {
+    await notifyAdminsCrmActivity({
+      actor: user,
+      excludeActor: user.role === 'Admin',
+      eventType: 'LEAD_UPDATED',
+      priority: 'normal',
+      type: 'info',
+      title: `Lead Value Updated · ${leadFullName}`,
+      message: `${actorFullName} (${user.role}) updated estimated budget for ${leadFullName} (${existing.company_name}) from ${formatINR(prevBudget)} to ${formatINR(existing.estimated_budget)}.`,
+      entityType: 'lead',
+      entityId: existing._id,
+      metadata: {
+        leadId: String(existing._id),
+        leadCode: existing.lead_code,
+        leadName: leadFullName,
+        companyName: existing.company_name,
+        previousBudget: prevBudget,
+        newBudget: Number(existing.estimated_budget || 0),
+        action: 'Budget Updated',
+        timestamp: now.toISOString(),
+      },
     });
   }
 
@@ -1266,7 +1413,30 @@ export const updateLead = asyncHandler(async (req, res) => {
   });
 
   const scored = await scoreSingleLead(existing._id);
-  return sendSuccess(res, scored?.lead?.toJSON() || existing.toJSON());
+  const finalLead = scored?.lead || existing;
+  if (ownerChanged) {
+    fireAiAutomationEvent({
+      trigger: 'lead_assigned',
+      targetType: 'lead',
+      targetRecord: finalLead,
+      user,
+    }).catch(() => {});
+  }
+  if (prevStatus !== existing.lead_status) {
+    fireAiAutomationEvent({
+      trigger: 'lead_status_changed',
+      targetType: 'lead',
+      targetRecord: finalLead,
+      user,
+    }).catch(() => {});
+    await handleLeadStageSequenceTransition({
+      lead: finalLead,
+      previousStage: prevStatus,
+      nextStage: existing.lead_status,
+      actorUser: user,
+    }).catch(() => {});
+  }
+  return sendSuccess(res, finalLead.toJSON());
 });
 
 export const rescoreLead = asyncHandler(async (req, res) => {
@@ -1448,6 +1618,7 @@ export const convertLeadToDeal = asyncHandler(async (req, res) => {
     assigned_to: lead.assigned_to || user._id,
     assigned_manager: lead.assigned_manager || user.manager_id,
     product_service: lead.interested_service || 'Enterprise Suite',
+    lead_source: lead.lead_source || '',
     priority: lead.priority,
     description: lead.description,
     created_by: user._id,
@@ -1482,6 +1653,39 @@ export const convertLeadToDeal = asyncHandler(async (req, res) => {
     throw new AppError('This lead has already been converted into a deal.', 409);
   }
 
+  const actorFullName = `${user.first_name} ${user.last_name}`.trim();
+  const leadFullName = `${lead.first_name} ${lead.last_name}`.trim();
+
+  await notifyAdminsCrmActivity({
+    actor: user,
+    excludeActor: user.role === 'Admin',
+    eventType: 'LEAD_CONVERTED',
+    priority: 'high',
+    type: 'success',
+    title: `Lead Converted to Deal · ${leadFullName}`,
+    message: `${actorFullName} (${user.role}) converted ${leadFullName} (${lead.company_name}) into Deal ${dealCode} (${formatINR(deal.deal_value)}).`,
+    entityType: 'lead',
+    entityId: lead._id,
+    dedupeKeyPrefix: `lead_converted:${lead._id}`,
+    metadata: {
+      leadId: String(lead._id),
+      leadCode: lead.lead_code,
+      leadName: leadFullName,
+      companyName: lead.company_name,
+      previousStatus: lead.lead_status,
+      newStatus: 'Converted',
+      dealId: String(deal._id),
+      dealCode,
+      dealValue: Number(deal.deal_value || 0),
+      currency: deal.currency || 'INR',
+      action: 'Lead Converted',
+      salesExecutiveId: user.id,
+      salesExecutiveName: actorFullName,
+      salesExecutiveRole: user.role,
+      timestamp: now.toISOString(),
+    },
+  });
+
   await writeAuditLog({
     userId: user._id,
     userName: `${user.first_name} ${user.last_name}`,
@@ -1499,6 +1703,13 @@ export const convertLeadToDeal = asyncHandler(async (req, res) => {
     },
     ipAddress: req.ip || '',
   });
+
+  await handleLeadStageSequenceTransition({
+    lead: updatedLead,
+    previousStage: lead.lead_status,
+    nextStage: 'Converted',
+    actorUser: user,
+  }).catch(() => {});
 
   return sendSuccess(
     res,
@@ -1526,6 +1737,26 @@ export const bulkDeleteLeads = asyncHandler(async (req, res) => {
     { $set: { is_deleted: true, updated_by: req.user._id } }
   );
 
+  if (result.modifiedCount > 0) {
+    const actorFullName = `${req.user.first_name} ${req.user.last_name}`.trim();
+    await notifyAdminsCrmActivity({
+      actor: req.user,
+      excludeActor: req.user.role === 'Admin',
+      eventType: 'LEAD_DELETED',
+      priority: 'normal',
+      type: 'warning',
+      title: `Leads Deleted (${result.modifiedCount})`,
+      message: `${actorFullName} (${req.user.role}) deleted ${result.modifiedCount} lead(s).`,
+      entityType: 'lead',
+      entityId: String(validIds[0]),
+      metadata: {
+        deletedCount: result.modifiedCount,
+        action: 'Bulk Lead Delete',
+        timestamp: new Date().toISOString(),
+      },
+    });
+  }
+
   await writeAuditLog({
     userId: req.user._id,
     userName: `${req.user.first_name} ${req.user.last_name}`,
@@ -1552,6 +1783,28 @@ export const deleteLead = asyncHandler(async (req, res) => {
   existing.is_deleted = true;
   existing.updated_by = req.user._id;
   await existing.save();
+
+  const actorFullName = `${req.user.first_name} ${req.user.last_name}`.trim();
+  const leadFullName = `${existing.first_name} ${existing.last_name}`.trim();
+  await notifyAdminsCrmActivity({
+    actor: req.user,
+    excludeActor: req.user.role === 'Admin',
+    eventType: 'LEAD_DELETED',
+    priority: 'normal',
+    type: 'warning',
+    title: `Lead Deleted · ${leadFullName}`,
+    message: `${actorFullName} (${req.user.role}) deleted lead ${leadFullName} (${existing.company_name}).`,
+    entityType: 'lead',
+    entityId: existing._id,
+    metadata: {
+      leadId: String(existing._id),
+      leadCode: existing.lead_code,
+      leadName: leadFullName,
+      companyName: existing.company_name,
+      action: 'Lead Deleted',
+      timestamp: new Date().toISOString(),
+    },
+  });
 
   await writeAuditLog({
     userId: req.user._id,

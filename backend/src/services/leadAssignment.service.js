@@ -11,6 +11,7 @@ import {
 } from '../models/index.js';
 import { canAccessLeadRecord, getTeamUserIds } from '../middleware/auth.middleware.js';
 import { createNotification, writeAuditLog } from './audit.service.js';
+import { notifyAdminsCrmActivity } from './notification.service.js';
 import { AppError } from '../utils/AppError.js';
 import { escapeRegex } from '../utils/csv.js';
 
@@ -368,16 +369,56 @@ export async function assignLeadsToExecutive({
 
   const assignedCount = newlyAssignedIds.length + reassignedIds.length;
 
+  const actorName = `${requester.first_name} ${requester.last_name}`.trim();
+  const targetName = `${targetUser.first_name} ${targetUser.last_name}`.trim();
+
   if (assignedCount > 0 && String(targetUser._id) !== requester.id) {
     await createNotification({
       userId: targetUser._id,
+      actorId: requester._id,
+      actorName,
+      eventType: reassignedIds.length > 0 && newlyAssignedIds.length === 0 ? 'LEAD_REASSIGNED' : 'LEAD_ASSIGNED',
       title: assignedCount === 1 ? 'New Lead Assigned' : `${assignedCount} Leads Assigned`,
-      message: `${requester.first_name} ${requester.last_name} assigned ${assignedCount} ${
+      message: `${actorName} assigned ${assignedCount} ${
         assignedCount === 1 ? 'lead' : 'leads'
       } to you.`,
       type: 'info',
       entityType: 'lead',
       entityId: eligibleLeads[0]?._id || targetUser._id,
+      metadata: {
+        leadId: eligibleLeads[0]?._id ? String(eligibleLeads[0]._id) : '',
+        leadCode: eligibleLeads[0]?.lead_code || '',
+        assignedCount,
+        action: 'Lead Assigned',
+        timestamp: now.toISOString(),
+      },
+    });
+  }
+
+  if (assignedCount > 0) {
+    await notifyAdminsCrmActivity({
+      actor: requester,
+      excludeActor: requester.role === 'Admin',
+      eventType: reassignedIds.length > 0 && newlyAssignedIds.length === 0 ? 'LEAD_REASSIGNED' : 'LEAD_ASSIGNED',
+      title:
+        assignedCount === 1
+          ? `Lead ${reassignedIds.length > 0 ? 'Reassigned' : 'Assigned'} · ${eligibleLeads[0]?.first_name || ''} ${eligibleLeads[0]?.last_name || ''}`.trim()
+          : `${assignedCount} Leads Assigned to ${targetName}`,
+      message: `${actorName} (${requester.role}) assigned ${assignedCount} ${
+        assignedCount === 1 ? 'lead' : 'leads'
+      } to ${targetName}.`,
+      type: 'info',
+      entityType: 'lead',
+      entityId: eligibleLeads[0]?._id || '',
+      metadata: {
+        leadId: eligibleLeads[0]?._id ? String(eligibleLeads[0]._id) : '',
+        leadCode: eligibleLeads[0]?.lead_code || '',
+        targetExecutiveId: String(targetUser._id),
+        targetExecutiveName: targetName,
+        assignedCount,
+        action: reassignedIds.length > 0 && newlyAssignedIds.length === 0 ? 'Lead Reassigned' : 'Lead Assigned',
+        timestamp: now.toISOString(),
+      },
     });
   }
 

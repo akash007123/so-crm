@@ -47,11 +47,35 @@ export const leadCreateSchema = z.object({
   allowDuplicate: z.boolean().optional(),
 });
 
-export const leadUpdateSchema = leadCreateSchema
-  .partial()
-  .extend({
-    reassign_reason: z.string().trim().max(300).optional(),
-  });
+export const leadUpdateSchema = z.object({
+  first_name: z.string().trim().min(1, 'First name is required.').max(80).optional(),
+  last_name: z.string().trim().min(1, 'Last name is required.').max(80).optional(),
+  company_name: z.string().trim().min(1, 'Company name is required.').max(140).optional(),
+  email: z.string().trim().email('Valid email address is required.').optional(),
+  phone: z.string().trim().max(40).optional(),
+  alternate_phone: z.string().trim().max(40).optional(),
+  website: z.string().trim().max(200).optional(),
+  industry: z.string().trim().max(80).optional(),
+  designation: z.string().trim().max(100).optional(),
+  country: z.string().trim().max(80).optional(),
+  state: z.string().trim().max(80).optional(),
+  city: z.string().trim().max(80).optional(),
+  address: z.string().trim().max(240).optional(),
+  lead_source: z.string().trim().max(60).optional(),
+  lead_status: z.enum(LEAD_STATUSES).optional(),
+  priority: z.enum(PRIORITIES).optional(),
+  assigned_to: z.string().trim().optional().nullable(),
+  estimated_budget: z.coerce.number().min(0).optional(),
+  currency: z.enum(['INR', 'USD', 'EUR', 'GBP']).optional(),
+  interested_service: z.string().trim().max(140).optional(),
+  expected_closing_date: z.string().trim().max(30).optional(),
+  description: z.string().trim().max(2000).optional(),
+  next_follow_up_date: z.string().trim().max(30).optional(),
+  tags: z.array(z.string().trim().max(40)).max(20).optional(),
+  labels: z.array(leadLabelItemSchema).max(20).optional(),
+  allowDuplicate: z.boolean().optional(),
+  reassign_reason: z.string().trim().max(300).optional(),
+});
 
 export const leadLabelCreateSchema = z.object({
   name: z.string().trim().min(1, 'Label name is required.').max(40, 'Label name max 40 characters.'),

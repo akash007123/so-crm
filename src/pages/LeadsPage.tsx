@@ -26,8 +26,12 @@ import { toast } from 'sonner';
 import { apiFetch, downloadCsv } from '../api/client';
 import { formatRuleCondition } from '../components/admin/LeadScoringSettings';
 import { AiLeadScoringPanel } from '../components/leads/AiLeadScoringPanel';
+import { AiLeadCopilotTab } from '../components/leads/AiLeadCopilotTab';
+import { AiNaturalSearchPanel } from '../components/leads/AiNaturalSearchPanel';
 import { EmailComposerModal } from '../components/leads/EmailComposerModal';
 import { LeadImportModal } from '../components/leads/LeadImportModal';
+import { LeadSequenceEnrollmentsPanel } from '../components/leads/LeadSequenceEnrollmentsPanel';
+import { setActiveCrmAiContext } from '../services/aiService';
 import {
   LabelManagerModal,
   LeadTagChip,
@@ -166,9 +170,11 @@ const EMPTY_FORM = {
 export function LeadsPage({
   externalSearch,
   openCreateSignal,
+  focusedLeadTarget,
 }: {
   externalSearch: string;
   openCreateSignal: number;
+  focusedLeadTarget?: { leadId: string; signal: number } | null;
 }) {
   const { user, assignableUsers, hasPermission } = useAuth();
   const [items, setItems] = useState<Lead[]>([]);
@@ -226,7 +232,9 @@ export function LeadsPage({
 
   // Detail Drawer
   const [detail, setDetail] = useState<LeadDetail | null>(null);
-  const [detailTab, setDetailTab] = useState<'overview' | 'emails' | 'history' | 'notes' | 'deals'>('overview');
+  const [detailTab, setDetailTab] = useState<
+    'overview' | 'ai_copilot' | 'emails' | 'history' | 'notes' | 'deals'
+  >('overview');
   const [noteText, setNoteText] = useState('');
   const [reassignOwner, setReassignOwner] = useState('');
   const [reassignReason, setReassignReason] = useState('');
@@ -234,6 +242,22 @@ export function LeadsPage({
   // Email Composer Modal
   const [composerLead, setComposerLead] = useState<Lead | LeadDetail | null>(null);
   const [composerDirection, setComposerDirection] = useState<'Outbound' | 'Inbound'>('Outbound');
+  const [composerInitialSubject, setComposerInitialSubject] = useState('');
+  const [composerInitialBody, setComposerInitialBody] = useState('');
+
+  // Sync open lead into context-aware floating AI assistant
+  useEffect(() => {
+    if (detail) {
+      setActiveCrmAiContext({
+        type: 'lead',
+        id: detail.id,
+        label: `${detail.first_name} ${detail.last_name} (${detail.company_name})`,
+      });
+    } else {
+      setActiveCrmAiContext(null);
+    }
+    return () => setActiveCrmAiContext(null);
+  }, [detail?.id]);
 
   // Convert Modal
   const [convertLead, setConvertLead] = useState<Lead | null>(null);
@@ -664,6 +688,12 @@ export function LeadsPage({
     }
   };
 
+  useEffect(() => {
+    if (focusedLeadTarget?.leadId && focusedLeadTarget.signal > 0) {
+      openDetail(focusedLeadTarget.leadId);
+    }
+  }, [focusedLeadTarget?.leadId, focusedLeadTarget?.signal]);
+
   const handleSaveLead = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -902,6 +932,9 @@ export function LeadsPage({
           </>
         }
       />
+
+      {/* AI Natural Language Search & Who-to-Contact-Next Priority Strip */}
+      <AiNaturalSearchPanel onSelectLeadId={(leadId) => openDetail(leadId)} />
 
       {/* Zoho-Style Status List View Tabs */}
       <ViewTabsBar
@@ -1572,12 +1605,45 @@ export function LeadsPage({
               onChange={(id) => setDetailTab(id as any)}
               tabs={[
                 { id: 'overview', label: 'Overview' },
+                { id: 'ai_copilot', label: 'AI Copilot' },
                 { id: 'emails', label: 'Emails', count: detail.emailLogs?.length || 0 },
                 { id: 'history', label: 'Ownership Trail', count: detail.assignmentHistory.length },
                 { id: 'notes', label: 'Notes', count: detail.notes.length },
                 { id: 'deals', label: 'Deals & Activities', count: detail.relatedDeals.length + detail.activities.length },
               ]}
             />
+
+            {detailTab === 'ai_copilot' && (
+              <AiLeadCopilotTab
+                lead={detail}
+                canUpdateLead={hasPermission('leads:update')}
+                onOpenEmailComposer={(subject, body) => {
+                  setComposerDirection('Outbound');
+                  setComposerInitialSubject(subject);
+                  setComposerInitialBody(body);
+                  setComposerLead(detail);
+                }}
+                onSaveCallSummaryNote={async (text) => {
+                  await apiFetch(`/leads/${detail.id}/notes`, {
+                    method: 'POST',
+                    body: JSON.stringify({ text }),
+                  });
+                  await openDetail(detail.id);
+                }}
+                onApplySuggestedTags={async (suggestedTags) => {
+                  const existing = resolveLeadLabels(detail.labels, detail.tags, workspaceLabels);
+                  const existingNames = new Set(existing.map((l) => l.name.toLowerCase()));
+                  const additions: LeadLabel[] = suggestedTags
+                    .filter((t) => t.trim() && !existingNames.has(t.trim().toLowerCase()))
+                    .map((t) => ({ name: t.trim().slice(0, 40), color: 'indigo' as LeadLabelColor }));
+                  if (additions.length === 0) {
+                    toast.info('All suggested tags are already on this lead.');
+                    return;
+                  }
+                  await handleUpdateLeadTags(detail.id, [...existing, ...additions]);
+                }}
+              />
+            )}
 
             {detailTab === 'overview' && (
               <div className="space-y-5">
@@ -1691,7 +1757,11 @@ export function LeadsPage({
                                 {item.rule_name}
                               </p>
                               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                {item.category} · {formatRuleCondition(item.field, item.operator, item.value)}
+                                {item.category} ·{' '}
+                                {item.matched_reason ||
+                                  (item.field
+                                    ? formatRuleCondition(item.field, item.operator || '', item.value || '')
+                                    : item.rule_name)}
                               </p>
                             </div>
                             <span
@@ -1867,6 +1937,12 @@ export function LeadsPage({
                     </div>
                   )}
                 </div>
+
+                <LeadSequenceEnrollmentsPanel
+                  leadId={detail.id}
+                  canManage={hasPermission('leads:update')}
+                  onUpdated={() => openDetail(detail.id)}
+                />
 
                 {!detail.emailLogs || detail.emailLogs.length === 0 ? (
                   <EmptyState
@@ -2506,9 +2582,15 @@ export function LeadsPage({
       {/* Email Template Composer Modal */}
       <EmailComposerModal
         open={Boolean(composerLead)}
-        onClose={() => setComposerLead(null)}
+        onClose={() => {
+          setComposerLead(null);
+          setComposerInitialSubject('');
+          setComposerInitialBody('');
+        }}
         lead={composerLead}
         initialDirection={composerDirection}
+        initialSubject={composerInitialSubject}
+        initialBody={composerInitialBody}
         onSent={() => {
           loadLeads();
           if (detail && composerLead && detail.id === composerLead.id) {

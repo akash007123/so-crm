@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, MailPlus, Plus, Save } from 'lucide-react';
+import { Copy, MailCheck, MailPlus, Plus, RefreshCw, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '../api/client';
 import { LeadScoringSettings } from '../components/admin/LeadScoringSettings';
@@ -36,10 +36,13 @@ export function UsersAdminPage() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [resendingUserId, setResendingUserId] = useState<string | null>(null);
 
   const [newUser, setNewUser] = useState({
     first_name: '',
     last_name: '',
+    username: '',
     email: '',
     mobile: '',
     password: '',
@@ -47,6 +50,7 @@ export function UsersAdminPage() {
     department: 'Enterprise Sales',
     designation: 'Sales Executive',
     manager_id: '',
+    send_welcome_email: true,
   });
 
   const [inviteForm, setInviteForm] = useState({
@@ -79,14 +83,89 @@ export function UsersAdminPage() {
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creatingUser) return;
+    setCreatingUser(true);
     try {
-      await apiFetch('/admin/users', { method: 'POST', body: JSON.stringify(newUser) });
-      toast.success('Internal CRM account created.');
+      const payload: Record<string, any> = {
+        first_name: newUser.first_name.trim(),
+        last_name: newUser.last_name.trim(),
+        email: newUser.email.trim(),
+        mobile: newUser.mobile.trim(),
+        role: newUser.role,
+        department: newUser.department.trim() || 'Sales',
+        designation: newUser.designation.trim() || newUser.role,
+        manager_id: newUser.manager_id || '',
+        send_welcome_email: newUser.send_welcome_email,
+      };
+      if (newUser.username.trim()) {
+        payload.username = newUser.username.trim();
+      }
+      if (newUser.password.trim()) {
+        payload.password = newUser.password;
+      }
+
+      const created = await apiFetch<any>('/admin/users', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+
+      const welcome = created?.welcomeEmail;
+      if (!newUser.send_welcome_email) {
+        toast.success('Internal CRM account created (welcome email skipped).');
+      } else if (welcome?.status === 'sent') {
+        toast.success(`Account created and welcome email sent to ${created.email}.`);
+      } else if (welcome?.status === 'pending_smtp') {
+        toast.warning(
+          `Account created. Welcome email logged in CRM (SMTP not configured on server).`
+        );
+      } else if (welcome?.status === 'failed') {
+        toast.warning(
+          `Account created, but welcome email delivery failed (${welcome.error || 'SMTP error'}). Use "Resend Welcome" once SMTP is ready.`
+        );
+      } else {
+        toast.success('Internal CRM account created.');
+      }
+
       setCreateOpen(false);
-      setNewUser({ ...newUser, first_name: '', last_name: '', email: '', password: '' });
+      setNewUser({
+        ...newUser,
+        first_name: '',
+        last_name: '',
+        username: '',
+        email: '',
+        mobile: '',
+        password: '',
+        send_welcome_email: true,
+      });
       load();
     } catch (err: any) {
       toast.error(err?.message || 'Unable to create user.');
+    } finally {
+      setCreatingUser(false);
+    }
+  };
+
+  const handleResendWelcomeEmail = async (userRecord: any) => {
+    if (resendingUserId) return;
+    setResendingUserId(userRecord.id);
+    try {
+      const res = await apiFetch<any>(`/admin/users/${userRecord.id}/resend-welcome`, {
+        method: 'POST',
+      });
+      if (res?.welcomeEmail?.status === 'sent') {
+        toast.success(`Fresh temporary password & welcome email sent to ${userRecord.email}.`);
+      } else if (res?.welcomeEmail?.status === 'pending_smtp') {
+        toast.warning('Temporary password reset, and welcome email logged (SMTP not configured).');
+      } else {
+        toast.warning(
+          `Temporary password reset, but email failed: ${res?.welcomeEmail?.error || 'SMTP error'}`
+        );
+      }
+      load();
+    } catch (err: any) {
+      toast.error(err?.message || 'Unable to resend welcome email.');
+    } finally {
+      setResendingUserId(null);
     }
   };
 
@@ -160,6 +239,7 @@ export function UsersAdminPage() {
                 <th className="py-3 px-5">User</th>
                 <th className="py-3 px-4">Role</th>
                 <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4">Welcome Email</th>
                 <th className="py-3 px-4">Department</th>
                 <th className="py-3 px-4">Last Login</th>
                 <th className="py-3 px-5 text-right">Quick Action</th>
@@ -175,7 +255,10 @@ export function UsersAdminPage() {
                         <p className="font-semibold text-slate-900 dark:text-slate-100">
                           {u.first_name} {u.last_name}
                         </p>
-                        <p className="text-[11px] text-slate-500">{u.email}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {u.email}
+                          {u.username ? ` · @${u.username}` : ''}
+                        </p>
                       </div>
                     </div>
                   </td>
@@ -190,37 +273,95 @@ export function UsersAdminPage() {
                       ))}
                     </select>
                   </td>
-                  <td className="py-3 px-4"><StatusLabel status={u.status} /></td>
+                  <td className="py-3 px-4">
+                    <div className="space-y-0.5">
+                      <StatusLabel status={u.status} />
+                      {u.must_change_password && (
+                        <p className="text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                          1st login password change pending
+                        </p>
+                      )}
+                    </div>
+                  </td>
+                  <td className="py-3 px-4">
+                    <div className="space-y-0.5">
+                      <span
+                        className={`text-xs font-medium ${
+                          u.welcome_email_status === 'sent'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : u.welcome_email_status === 'failed'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : u.welcome_email_status === 'pending_smtp' || u.welcome_email_status === 'skipped'
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {u.welcome_email_status === 'sent'
+                          ? 'Sent'
+                          : u.welcome_email_status === 'failed'
+                            ? 'Delivery Failed'
+                            : u.welcome_email_status === 'pending_smtp'
+                              ? 'Logged (No SMTP)'
+                              : u.welcome_email_status === 'skipped'
+                                ? 'Skipped'
+                                : 'Not Sent'}
+                      </span>
+                      {u.welcome_email_sent_at && (
+                        <p className="text-[10px] font-mono tabular-nums text-slate-400">
+                          {formatDateTime(u.welcome_email_sent_at)}
+                        </p>
+                      )}
+                      {u.welcome_email_status === 'failed' && u.welcome_email_error && (
+                        <p className="text-[10px] text-rose-500 max-w-[180px] truncate" title={u.welcome_email_error}>
+                          {u.welcome_email_error}
+                        </p>
+                      )}
+                    </div>
+                  </td>
                   <td className="py-3 px-4 text-slate-600 dark:text-slate-300">{u.department}</td>
-                  <td className="py-3 px-4 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                  <td className="py-3 px-4 font-mono tabular-nums text-[11px] text-slate-500 whitespace-nowrap">
                     {formatDateTime(u.last_login_at)}
                   </td>
                   <td className="py-3 px-5 text-right whitespace-nowrap">
-                    {u.status === 'pending' ? (
+                    <div className="inline-flex items-center gap-3">
                       <button
                         type="button"
-                        onClick={() => updateUser(u.id, { status: 'active' })}
-                        className="text-emerald-700 dark:text-emerald-400 font-semibold hover:underline"
+                        disabled={resendingUserId === u.id}
+                        onClick={() => handleResendWelcomeEmail(u)}
+                        className="inline-flex items-center gap-1 text-[#635BDB] dark:text-[#A5B4FC] font-medium hover:underline disabled:opacity-50"
+                        title="Generate a new temporary password and send a welcome email"
                       >
-                        Approve &amp; Activate
+                        <RefreshCw
+                          className={`h-3 w-3 ${resendingUserId === u.id ? 'animate-spin' : ''}`}
+                        />
+                        <span>{resendingUserId === u.id ? 'Sending...' : 'Resend Welcome'}</span>
                       </button>
-                    ) : u.status === 'active' ? (
-                      <button
-                        type="button"
-                        onClick={() => updateUser(u.id, { status: 'inactive' })}
-                        className="text-rose-600 dark:text-rose-400 font-medium hover:underline"
-                      >
-                        Deactivate
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => updateUser(u.id, { status: 'active' })}
-                        className="text-emerald-700 dark:text-emerald-400 font-medium hover:underline"
-                      >
-                        Reactivate
-                      </button>
-                    )}
+                      {u.status === 'pending' ? (
+                        <button
+                          type="button"
+                          onClick={() => updateUser(u.id, { status: 'active' })}
+                          className="text-emerald-700 dark:text-emerald-400 font-semibold hover:underline"
+                        >
+                          Approve &amp; Activate
+                        </button>
+                      ) : u.status === 'active' ? (
+                        <button
+                          type="button"
+                          onClick={() => updateUser(u.id, { status: 'inactive' })}
+                          className="text-rose-600 dark:text-rose-400 font-medium hover:underline"
+                        >
+                          Deactivate
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => updateUser(u.id, { status: 'active' })}
+                          className="text-emerald-700 dark:text-emerald-400 font-medium hover:underline"
+                        >
+                          Reactivate
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -311,9 +452,9 @@ export function UsersAdminPage() {
       {/* Create User Modal */}
       <Modal
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => !creatingUser && setCreateOpen(false)}
         title="Create Internal CRM Account"
-        subtitle="Provision a role-bound internal account with immediate workspace access."
+        subtitle="Provision a role-bound account and automatically send onboarding credentials."
       >
         <form onSubmit={handleCreateUser} className="space-y-5">
           <FormSection title="Account Details">
@@ -347,13 +488,32 @@ export function UsersAdminPage() {
                 />
               </div>
               <div>
-                <label className={CRM_LABEL}>Initial Password (min 8 chars) *</label>
+                <label className={CRM_LABEL}>Username (optional — auto if blank)</label>
+                <input
+                  value={newUser.username}
+                  onChange={(e) => setNewUser({ ...newUser, username: e.target.value })}
+                  placeholder="e.g. aarav.sharma"
+                  className={CRM_INPUT}
+                />
+              </div>
+              <div>
+                <label className={CRM_LABEL}>Mobile Number</label>
+                <input
+                  value={newUser.mobile}
+                  onChange={(e) => setNewUser({ ...newUser, mobile: e.target.value })}
+                  placeholder="+91 98765 43210"
+                  className={CRM_INPUT}
+                />
+              </div>
+              <div>
+                <label className={CRM_LABEL}>Temporary Password (optional — auto-generated if blank)</label>
                 <input
                   type="password"
-                  required
                   minLength={8}
+                  autoComplete="new-password"
                   value={newUser.password}
                   onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
+                  placeholder="Leave blank to auto-generate strong password"
                   className={CRM_INPUT}
                 />
               </div>
@@ -385,13 +545,38 @@ export function UsersAdminPage() {
                 </select>
               </div>
             </div>
+
+            <label className="mt-4 flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={newUser.send_welcome_email}
+                onChange={(e) =>
+                  setNewUser({ ...newUser, send_welcome_email: e.target.checked })
+                }
+                className="mt-0.5 rounded border-slate-300 dark:border-slate-700 text-[#635BDB] focus:ring-[#635BDB]"
+              />
+              <span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100 inline-flex items-center gap-1">
+                  <MailCheck className="h-3.5 w-3.5 text-[#635BDB]" />
+                  <span>Send automated welcome email with login credentials</span>
+                </span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  The user will be required to change their temporary password upon first sign-in.
+                </span>
+              </span>
+            </label>
           </FormSection>
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-            <button type="button" onClick={() => setCreateOpen(false)} className={CRM_BTN_SECONDARY}>
+            <button
+              type="button"
+              disabled={creatingUser}
+              onClick={() => setCreateOpen(false)}
+              className={CRM_BTN_SECONDARY}
+            >
               Cancel
             </button>
-            <button type="submit" className={CRM_BTN_PRIMARY}>
-              Create Account
+            <button type="submit" disabled={creatingUser} className={CRM_BTN_PRIMARY}>
+              {creatingUser ? 'Creating & Sending...' : 'Create Account'}
             </button>
           </div>
         </form>

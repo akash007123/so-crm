@@ -24,3 +24,5 @@ export { AIKnowledgeChunk } from './AIKnowledgeChunk.js';
 export { AIConversation } from './AIConversation.js';
 export { AIMessage } from './AIMessage.js';
 export { AIUsageLog } from './AIUsageLog.js';
+export { AIAutomationRule } from './AIAutomationRule.js';
+export { AIAutomationLog } from './AIAutomationLog.js';

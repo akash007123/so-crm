@@ -21,10 +21,12 @@ export interface AuthUser {
   id: string;
   first_name: string;
   last_name: string;
+  username?: string;
   email: string;
   mobile: string;
   role: UserRole;
   status: 'active' | 'inactive' | 'pending';
+  must_change_password?: boolean;
   manager_id: string | null;
   department: string;
   designation: string;
@@ -357,6 +359,8 @@ export type ScoringField =
   | 'designation'
   | 'email_count'
   | 'inbound_email_count'
+  | 'outbound_email_count'
+  | 'email_reply_rate'
   | 'activity_count'
   | 'has_phone'
   | 'has_follow_up';
@@ -393,17 +397,44 @@ export interface ScoreBreakdownEntry {
   rule_id: string;
   rule_name: string;
   category: ScoringCategory;
-  field: string;
-  operator: string;
-  value: string;
+  field?: string;
+  operator?: string;
+  value?: string;
+  matched_reason?: string;
   points: number;
+}
+
+export interface EmailEngagementScoringConfig {
+  enabled: boolean;
+  outboundEmailPoints: number;
+  inboundReplyPoints: number;
+  replyRateBonusThresholdPct: number;
+  replyRateBonusPoints: number;
+  maxEmailPoints: number;
+}
+
+export interface DealSizeScoringConfig {
+  enabled: boolean;
+  useLinkedDealValue: boolean;
+  smallThreshold: number;
+  smallPoints: number;
+  midThreshold: number;
+  midPoints: number;
+  enterpriseThreshold: number;
+  enterprisePoints: number;
+  strategicThreshold: number;
+  strategicPoints: number;
+  maxDealPoints: number;
 }
 
 export interface ScoringConfig {
   enabled: boolean;
+  urgentThreshold: number;
   hotThreshold: number;
   warmThreshold: number;
   autoSyncPriority: boolean;
+  emailEngagement: EmailEngagementScoringConfig;
+  dealSize: DealSizeScoringConfig;
 }
 
 export type EmailTemplateCategory =
@@ -448,6 +479,74 @@ export interface EmailLog {
   created_at: string;
 }
 
+export type EmailSequenceTriggerStage =
+  | 'New'
+  | 'Contacted'
+  | 'Qualified'
+  | 'Proposal Sent'
+  | 'Negotiation';
+
+export interface EmailSequenceStep {
+  step_order: number;
+  delay_days: number;
+  delay_hours: number;
+  template_id?: string | null;
+  subject_template: string;
+  body_template: string;
+}
+
+export interface EmailSequence {
+  id: string;
+  name: string;
+  description: string;
+  trigger_stage: EmailSequenceTriggerStage;
+  enabled: boolean;
+  stop_on_stage_change: boolean;
+  stop_on_reply: boolean;
+  steps: EmailSequenceStep[];
+  enrolled_count: number;
+  completed_count: number;
+  sent_emails_count: number;
+  active_enrollments?: number;
+  last_triggered_at?: string | null;
+  author_name?: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EmailSequenceStepHistoryItem {
+  step_order: number;
+  sent_at: string;
+  email_log_id?: string | null;
+  subject: string;
+  delivery_mode: string;
+}
+
+export interface EmailSequenceEnrollment {
+  id: string;
+  sequence_id: string;
+  sequence_name: string;
+  lead_id: string;
+  lead_code?: string;
+  lead_name?: string;
+  company_name?: string;
+  lead_email?: string;
+  lead_status?: string;
+  trigger_stage: string;
+  status: 'Active' | 'Paused' | 'Completed' | 'Cancelled';
+  current_step_index: number;
+  total_steps: number;
+  next_run_at: string | null;
+  enrolled_at: string;
+  completed_at?: string | null;
+  cancelled_at?: string | null;
+  cancel_reason?: string;
+  step_history?: EmailSequenceStepHistoryItem[];
+  created_at: string;
+  updated_at: string;
+}
+
 export type DealStage =
   | 'Qualification'
   | 'Needs Analysis'
@@ -456,6 +555,37 @@ export type DealStage =
   | 'Contract Sent'
   | 'Closed Won'
   | 'Closed Lost';
+
+export type DealRiskLevel = 'Low' | 'Medium' | 'High' | 'Critical';
+
+export interface DealTelemetrySignals {
+  days_in_stage: number;
+  days_since_touch: number | null;
+  overdue_activities: number;
+  open_activities: number;
+  days_until_close: number | null;
+  is_overdue_close: boolean;
+  is_stalled: boolean;
+  baseline_risk_level: DealRiskLevel;
+  baseline_risk_score: number;
+  baseline_headline: string;
+  baseline_reasons: string[];
+}
+
+export interface DealAiRiskAssessment {
+  risk_level: DealRiskLevel;
+  risk_score: number;
+  is_stalled: boolean;
+  headline: string;
+  bottlenecks: string[];
+  recommended_action: string;
+  days_in_stage?: number;
+  days_since_touch?: number | null;
+  overdue_activities?: number;
+  mode?: string;
+  model?: string;
+  assessed_at?: string | null;
+}
 
 export interface Deal {
   id: string;
@@ -477,8 +607,11 @@ export interface Deal {
   owner_name?: string;
   owner_color?: string;
   product_service: string;
+  lead_source?: string;
   description: string;
   priority: 'Low' | 'Medium' | 'High' | 'Urgent';
+  telemetry_signals?: DealTelemetrySignals | null;
+  ai_risk_assessment?: DealAiRiskAssessment | null;
   closed_at: string | null;
   created_at: string;
   updated_at: string;
@@ -553,12 +686,19 @@ export interface SalesTarget {
 
 export interface NotificationItem {
   id: string;
+  recipient_role?: string;
+  actor_id?: string | null;
+  actor_name?: string;
   title: string;
   message: string;
   type: 'info' | 'success' | 'warning' | 'alert';
+  event_type?: string;
+  priority?: 'normal' | 'high';
   entity_type: string;
   entity_id: string;
+  metadata?: Record<string, any>;
   is_read: number;
+  read_at?: string | null;
   created_at: string;
 }
 

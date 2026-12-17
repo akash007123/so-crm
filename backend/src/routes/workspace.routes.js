@@ -5,7 +5,9 @@ import {
   createTarget,
   deleteActivity,
   deleteEmployee,
+  deleteNotification,
   deleteTarget,
+  getUnreadNotificationCount,
   listActivities,
   listEmployees,
   listNotifications,
@@ -14,6 +16,7 @@ import {
   markNotificationRead,
   updateActivity,
   updateEmployee,
+  updateTarget,
 } from '../controllers/workspace.controller.js';
 import { requireAuth, requirePermission } from '../middleware/auth.middleware.js';
 import { validateRequest } from '../middleware/validate.middleware.js';
@@ -23,6 +26,7 @@ import {
   employeeCreateSchema,
   employeeUpdateSchema,
   targetCreateSchema,
+  targetUpdateSchema,
 } from '../validators/workspace.validator.js';
 
 export const workspaceRouter = Router();
@@ -42,9 +46,13 @@ workspaceRouter.delete('/activities/:id', requireAuth, requirePermission('activi
 // Sales Targets
 workspaceRouter.get('/targets', requireAuth, requirePermission('targets:read'), listTargets);
 workspaceRouter.post('/targets', requireAuth, requirePermission('targets:manage'), validateRequest(targetCreateSchema), createTarget);
+workspaceRouter.patch('/targets/:id', requireAuth, requirePermission('targets:manage'), validateRequest(targetUpdateSchema), updateTarget);
 workspaceRouter.delete('/targets/:id', requireAuth, requirePermission('targets:manage'), deleteTarget);
 
 // Notifications
 workspaceRouter.get('/notifications', requireAuth, requirePermission('notifications:read'), listNotifications);
-workspaceRouter.patch('/notifications/:id/read', requireAuth, requirePermission('notifications:read'), markNotificationRead);
+workspaceRouter.get('/notifications/unread-count', requireAuth, requirePermission('notifications:read'), getUnreadNotificationCount);
+workspaceRouter.patch('/notifications/read-all', requireAuth, requirePermission('notifications:read'), markAllNotificationsRead);
 workspaceRouter.post('/notifications/read-all', requireAuth, requirePermission('notifications:read'), markAllNotificationsRead);
+workspaceRouter.patch('/notifications/:id/read', requireAuth, requirePermission('notifications:read'), markNotificationRead);
+workspaceRouter.delete('/notifications/:id', requireAuth, requirePermission('notifications:read'), deleteNotification);

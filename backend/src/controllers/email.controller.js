@@ -4,6 +4,7 @@ import { Activity, EmailLog, EmailTemplate, Lead } from '../models/index.js';
 import { canAccessScopedRecord, getTeamUserIds } from '../middleware/auth.middleware.js';
 import { writeAuditLog } from '../services/audit.service.js';
 import { scoreSingleLead } from '../services/scoring.service.js';
+import { cancelSequencesOnLeadReply } from '../services/emailSequence.service.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { formatINR } from '../utils/currency.js';
 import { AppError } from '../utils/AppError.js';
@@ -278,6 +279,9 @@ export const sendOrLogEmail = asyncHandler(async (req, res) => {
   lead.updated_by = user._id;
   await lead.save();
   await scoreSingleLead(lead._id);
+  if (d.direction === 'Inbound') {
+    await cancelSequencesOnLeadReply(lead._id).catch(() => {});
+  }
 
   await writeAuditLog({
     userId: user._id,

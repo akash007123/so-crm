@@ -1,7 +1,12 @@
 import mongoose from 'mongoose';
 import { Activity, Deal, Employee, Notification, SalesTarget } from '../models/index.js';
 import { getTeamUserIds } from '../middleware/auth.middleware.js';
-import { createNotification, writeAuditLog } from '../services/audit.service.js';
+import {
+  createNotification,
+  serializeNotification,
+  writeAuditLog,
+} from '../services/audit.service.js';
+import { emitUnreadSyncToUser } from '../services/notification.service.js';
 import { scoreSingleLead } from '../services/scoring.service.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { AppError } from '../utils/AppError.js';
@@ -163,8 +168,28 @@ export const listActivities = asyncHandler(async (req, res) => {
 
   const status = String(req.query.status || '').trim();
   const type = String(req.query.type || '').trim();
+  const search = String(req.query.search || '').trim();
+  const startDate = String(req.query.startDate || '').trim();
+  const endDate = String(req.query.endDate || '').trim();
+
   if (status && status !== 'All') query.status = status;
   if (type && type !== 'All') query.activity_type = type;
+
+  const dueRange = {};
+  if (/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+    dueRange.$gte = startDate;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+    dueRange.$lte = endDate;
+  }
+  if (Object.keys(dueRange).length > 0) {
+    query.due_date = dueRange;
+  }
+
+  if (search) {
+    const regex = new RegExp(escapeRegex(search), 'i');
+    query.$or = [{ title: regex }, { description: regex }, { outcome: regex }];
+  }
 
   const docs = await Activity.find(query)
     .sort({ due_date: 1 })
@@ -358,7 +383,67 @@ export const createTarget = asyncHandler(async (req, res) => {
   return sendSuccess(res, created.toJSON(), { statusCode: 201 });
 });
 
+export const updateTarget = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError('Invalid target ID.', 400);
+  }
+  const existing = await SalesTarget.findById(req.params.id);
+  if (!existing) {
+    throw new AppError('Sales target not found.', 404);
+  }
+
+  if (req.user.role === 'Manager') {
+    const teamIds = await getTeamUserIds(req.user.id);
+    const ownsTeamTarget =
+      String(existing.assigned_manager_id || '') === String(req.user._id) ||
+      teamIds.includes(String(existing.assigned_user_id || ''));
+    if (!ownsTeamTarget) {
+      throw new AppError('You can only update sales targets belonging to your team.', 403);
+    }
+  }
+
+  const d = req.body;
+  const previousAmount = existing.target_amount;
+  const updateFields = {};
+  for (const key of ['title', 'scope', 'period', 'period_label', 'start_date', 'end_date', 'target_amount']) {
+    if (d[key] !== undefined) updateFields[key] = d[key];
+  }
+  if (d.assigned_user_id !== undefined) {
+    updateFields.assigned_user_id =
+      d.assigned_user_id && mongoose.isValidObjectId(d.assigned_user_id) ? d.assigned_user_id : null;
+  }
+  if (d.assigned_manager_id !== undefined) {
+    updateFields.assigned_manager_id =
+      d.assigned_manager_id && mongoose.isValidObjectId(d.assigned_manager_id)
+        ? d.assigned_manager_id
+        : null;
+  }
+
+  const updated = await SalesTarget.findByIdAndUpdate(
+    existing._id,
+    { $set: updateFields },
+    { new: true }
+  );
+
+  await writeAuditLog({
+    userId: req.user._id,
+    userName: `${req.user.first_name} ${req.user.last_name}`,
+    userRole: req.user.role,
+    action: 'UPDATE_TARGET',
+    module: 'Sales Targets',
+    recordId: existing._id,
+    oldValue: { target_amount: previousAmount },
+    newValue: updateFields,
+    ipAddress: req.ip || '',
+  });
+
+  return sendSuccess(res, updated.toJSON());
+});
+
 export const deleteTarget = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError('Invalid target ID.', 400);
+  }
   await SalesTarget.findByIdAndDelete(req.params.id);
   return sendSuccess(res, { deleted: true });
 });
@@ -366,26 +451,107 @@ export const deleteTarget = asyncHandler(async (req, res) => {
 // ======================== NOTIFICATIONS ========================
 
 export const listNotifications = asyncHandler(async (req, res) => {
-  const [docs, unreadCount] = await Promise.all([
-    Notification.find({ user_id: req.user._id }).sort({ created_at: -1 }).limit(50).lean(),
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(100, Math.max(5, Number(req.query.limit) || 25));
+  const skip = (page - 1) * limit;
+  const unreadOnly = String(req.query.unreadOnly || '').toLowerCase() === 'true';
+  const eventType = String(req.query.eventType || '').trim();
+
+  const query = { user_id: req.user._id };
+  if (unreadOnly) query.is_read = 0;
+  if (eventType && eventType !== 'ALL') query.event_type = eventType;
+
+  const [total, docs, unreadCount] = await Promise.all([
+    Notification.countDocuments(query),
+    Notification.find(query).sort({ created_at: -1 }).skip(skip).limit(limit).lean(),
     Notification.countDocuments({ user_id: req.user._id, is_read: 0 }),
   ]);
 
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  return sendSuccess(
+    res,
+    {
+      items: docs.map(serializeNotification),
+      total,
+      page,
+      limit,
+      totalPages,
+      unreadCount,
+    },
+    { pagination: { total, page, limit, totalPages } }
+  );
+});
+
+export const getUnreadNotificationCount = asyncHandler(async (req, res) => {
+  const unreadCount = await Notification.countDocuments({ user_id: req.user._id, is_read: 0 });
+  return sendSuccess(res, { unreadCount });
+});
+
+export const markNotificationRead = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError('Invalid notification ID.', 400);
+  }
+  const updated = await Notification.findOneAndUpdate(
+    { _id: req.params.id, user_id: req.user._id },
+    { $set: { is_read: 1, read_at: new Date() } },
+    { new: true }
+  ).lean();
+
+  if (!updated) {
+    throw new AppError('Notification not found.', 404);
+  }
+
+  const unreadCount = await Notification.countDocuments({ user_id: req.user._id, is_read: 0 });
+  await emitUnreadSyncToUser(req.user._id, {
+    action: 'read',
+    notificationId: String(updated._id),
+  });
+
   return sendSuccess(res, {
-    items: docs.map((n) => ({ ...n, id: String(n._id), _id: undefined })),
+    read: true,
+    id: String(updated._id),
     unreadCount,
   });
 });
 
-export const markNotificationRead = asyncHandler(async (req, res) => {
-  await Notification.updateOne(
-    { _id: req.params.id, user_id: req.user._id },
-    { $set: { is_read: 1 } }
+export const markAllNotificationsRead = asyncHandler(async (req, res) => {
+  const now = new Date();
+  const result = await Notification.updateMany(
+    { user_id: req.user._id, is_read: 0 },
+    { $set: { is_read: 1, read_at: now } }
   );
-  return sendSuccess(res, { read: true });
+
+  await emitUnreadSyncToUser(req.user._id, { action: 'read-all' });
+
+  return sendSuccess(res, {
+    readAll: true,
+    modifiedCount: result.modifiedCount || 0,
+    unreadCount: 0,
+  });
 });
 
-export const markAllNotificationsRead = asyncHandler(async (req, res) => {
-  await Notification.updateMany({ user_id: req.user._id, is_read: 0 }, { $set: { is_read: 1 } });
-  return sendSuccess(res, { readAll: true });
+export const deleteNotification = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError('Invalid notification ID.', 400);
+  }
+  const deleted = await Notification.findOneAndDelete({
+    _id: req.params.id,
+    user_id: req.user._id,
+  }).lean();
+
+  if (!deleted) {
+    throw new AppError('Notification not found.', 404);
+  }
+
+  const unreadCount = await Notification.countDocuments({ user_id: req.user._id, is_read: 0 });
+  await emitUnreadSyncToUser(req.user._id, {
+    action: 'deleted',
+    notificationId: String(deleted._id),
+  });
+
+  return sendSuccess(res, {
+    deleted: true,
+    id: String(deleted._id),
+    unreadCount,
+  });
 });

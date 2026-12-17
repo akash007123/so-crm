@@ -3,7 +3,14 @@ import { STAGE_DEFAULT_PROB } from '../constants/scoring.js';
 import { Activity, Customer, Deal, DealStageHistory, User } from '../models/index.js';
 import { canAccessScopedRecord, getTeamUserIds } from '../middleware/auth.middleware.js';
 import { createNotification, writeAuditLog } from '../services/audit.service.js';
+import { fireAiAutomationEvent } from '../services/ai/intelligence/automationEngineService.js';
+import {
+  assessDealsRiskBatch,
+  assessSingleDealRiskWithAi,
+  computeDealTelemetryMap,
+} from '../services/ai/intelligence/dealRiskService.js';
 import { sendSuccess } from '../utils/apiResponse.js';
+import { scoreSingleLead } from '../services/scoring.service.js';
 import { formatINR } from '../utils/currency.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -28,14 +35,17 @@ async function buildDealScopeFilter(user) {
   };
 }
 
-function formatDealItem(doc) {
+function formatDealItem(doc, telemetry = null) {
   const owner = doc.assigned_to && typeof doc.assigned_to === 'object' ? doc.assigned_to : null;
   const manager =
     doc.assigned_manager && typeof doc.assigned_manager === 'object' ? doc.assigned_manager : null;
+  const leadObj = doc.lead_id && typeof doc.lead_id === 'object' ? doc.lead_id : null;
   return {
     ...doc,
     id: String(doc._id || doc.id),
     _id: undefined,
+    lead_id: leadObj ? String(leadObj._id) : doc.lead_id ? String(doc.lead_id) : null,
+    lead_source: doc.lead_source || leadObj?.lead_source || 'Direct Deal',
     assigned_to: owner ? String(owner._id) : doc.assigned_to ? String(doc.assigned_to) : null,
     assigned_manager: manager
       ? String(manager._id)
@@ -45,17 +55,18 @@ function formatDealItem(doc) {
     owner_name: owner ? `${owner.first_name} ${owner.last_name}` : 'Unassigned',
     owner_color: owner?.avatar_color || '#635BDB',
     manager_name: manager ? `${manager.first_name} ${manager.last_name}` : null,
+    ...(telemetry ? { telemetry_signals: telemetry } : {}),
   };
 }
 
-export const listDeals = asyncHandler(async (req, res) => {
-  const scopeFilter = await buildDealScopeFilter(req.user);
+async function buildDealListQuery(user, queryParams = {}) {
+  const scopeFilter = await buildDealScopeFilter(user);
   const query = { ...scopeFilter };
 
-  const search = String(req.query.search || '').trim();
-  const stage = String(req.query.stage || '').trim();
-  const status = String(req.query.status || '').trim();
-  const assignedTo = String(req.query.assigned_to || '').trim();
+  const search = String(queryParams.search || '').trim();
+  const stage = String(queryParams.stage || '').trim();
+  const status = String(queryParams.status || '').trim();
+  const assignedTo = String(queryParams.assigned_to || '').trim();
 
   if (search) {
     const regex = new RegExp(escapeRegex(search), 'i');
@@ -67,6 +78,7 @@ export const listDeals = asyncHandler(async (req, res) => {
           { company_name: regex },
           { contact_person: regex },
           { deal_code: regex },
+          { product_service: regex },
         ],
       },
     ];
@@ -76,6 +88,12 @@ export const listDeals = asyncHandler(async (req, res) => {
   if (assignedTo && assignedTo !== 'All' && mongoose.isValidObjectId(assignedTo)) {
     query.assigned_to = assignedTo;
   }
+
+  return { scopeFilter, query };
+}
+
+export const listDeals = asyncHandler(async (req, res) => {
+  const { scopeFilter, query } = await buildDealListQuery(req.user, req.query);
 
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(200, Math.max(5, Number(req.query.limit) || 50));
@@ -89,6 +107,7 @@ export const listDeals = asyncHandler(async (req, res) => {
       .limit(limit)
       .populate('assigned_to', 'first_name last_name avatar_color')
       .populate('assigned_manager', 'first_name last_name')
+      .populate('lead_id', 'lead_source')
       .lean(),
     Deal.aggregate([
       { $match: scopeFilter },
@@ -103,11 +122,13 @@ export const listDeals = asyncHandler(async (req, res) => {
     ]),
   ]);
 
+  const telemetryMap = await computeDealTelemetryMap(docs);
+
   const totalPages = Math.max(1, Math.ceil(total / limit));
   return sendSuccess(
     res,
     {
-      items: docs.map(formatDealItem),
+      items: docs.map((doc) => formatDealItem(doc, telemetryMap.get(String(doc._id)) || null)),
       total,
       page,
       limit,
@@ -119,8 +140,8 @@ export const listDeals = asyncHandler(async (req, res) => {
 });
 
 export const exportDealsCsv = asyncHandler(async (req, res) => {
-  const scopeFilter = await buildDealScopeFilter(req.user);
-  const docs = await Deal.find(scopeFilter)
+  const { query } = await buildDealListQuery(req.user, req.query);
+  const docs = await Deal.find(query)
     .sort({ created_at: -1 })
     .populate('assigned_to', 'first_name last_name')
     .lean();
@@ -130,9 +151,12 @@ export const exportDealsCsv = asyncHandler(async (req, res) => {
     'Title',
     'Company',
     'Contact',
+    'Product / Service',
     'Value (INR)',
     'Stage',
     'Status',
+    'Health',
+    'Priority',
     'Probability %',
     'Expected Close',
     'Owner',
@@ -144,17 +168,30 @@ export const exportDealsCsv = asyncHandler(async (req, res) => {
     d.deal_title,
     d.company_name,
     d.contact_person,
+    d.product_service || '',
     d.deal_value,
     d.pipeline_stage,
     d.deal_status,
+    d.health_status || '',
+    d.priority || '',
     d.probability,
     d.expected_closing_date,
     d.assigned_to ? `${d.assigned_to.first_name} ${d.assigned_to.last_name}` : '',
     d.created_at?.toISOString?.() || '',
   ]);
 
+  const isFiltered = Boolean(
+    String(req.query.search || '').trim() ||
+      (req.query.stage && req.query.stage !== 'All') ||
+      (req.query.status && req.query.status !== 'All') ||
+      (req.query.assigned_to && req.query.assigned_to !== 'All')
+  );
+
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="sosapient_deals.csv"');
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="${isFiltered ? 'sosapient_filtered_deals.csv' : 'sosapient_deals.csv'}"`
+  );
   return res.send(buildCsvDocument(headers, rows));
 });
 
@@ -224,12 +261,17 @@ export const createDeal = asyncHandler(async (req, res) => {
     ipAddress: req.ip || '',
   });
 
+  if (created.lead_id) {
+    await scoreSingleLead(created.lead_id).catch(() => {});
+  }
+
   return sendSuccess(res, created.toJSON(), { statusCode: 201 });
 });
 
 export const getDealDetail = asyncHandler(async (req, res) => {
   const deal = await Deal.findOne({ _id: req.params.id, is_deleted: false })
     .populate('assigned_to', 'first_name last_name avatar_color')
+    .populate('lead_id', 'lead_source')
     .lean();
 
   if (!deal) throw new AppError('Deal not found.', 404);
@@ -237,7 +279,7 @@ export const getDealDetail = asyncHandler(async (req, res) => {
     throw new AppError('Access denied.', 403);
   }
 
-  const [stageDocs, activityDocs] = await Promise.all([
+  const [stageDocs, activityDocs, telemetryMap] = await Promise.all([
     DealStageHistory.find({ deal_id: deal._id })
       .sort({ changed_at: -1 })
       .populate('changed_by', 'first_name last_name')
@@ -246,10 +288,11 @@ export const getDealDetail = asyncHandler(async (req, res) => {
       .sort({ due_date: -1 })
       .populate('assigned_to', 'first_name last_name')
       .lean(),
+    computeDealTelemetryMap([deal]),
   ]);
 
   return sendSuccess(res, {
-    ...formatDealItem(deal),
+    ...formatDealItem(deal, telemetryMap.get(String(deal._id)) || null),
     stageHistory: stageDocs.map((h) => ({
       id: String(h._id),
       deal_id: String(h.deal_id),
@@ -326,6 +369,12 @@ export const updateDealStage = asyncHandler(async (req, res) => {
       newValue: { pipeline_stage: nextStage, deal_status: nextStatus },
       ipAddress: req.ip || '',
     });
+    fireAiAutomationEvent({
+      trigger: 'deal_stage_changed',
+      targetType: 'deal',
+      targetRecord: existing,
+      user: req.user,
+    }).catch(() => {});
   }
 
   return sendSuccess(res, existing.toJSON());
@@ -352,6 +401,7 @@ export const updateDeal = asyncHandler(async (req, res) => {
     'probability',
     'expected_closing_date',
     'product_service',
+    'lead_source',
     'priority',
     'description',
   ];
@@ -391,6 +441,10 @@ export const updateDeal = asyncHandler(async (req, res) => {
     ipAddress: req.ip || '',
   });
 
+  if (existing.lead_id && prevValue !== existing.deal_value) {
+    await scoreSingleLead(existing.lead_id).catch(() => {});
+  }
+
   return sendSuccess(res, existing.toJSON());
 });
 
@@ -405,6 +459,10 @@ export const deleteDeal = asyncHandler(async (req, res) => {
   existing.updated_by = req.user._id;
   await existing.save();
 
+  if (existing.lead_id) {
+    await scoreSingleLead(existing.lead_id).catch(() => {});
+  }
+
   await writeAuditLog({
     userId: req.user._id,
     userName: `${req.user.first_name} ${req.user.last_name}`,
@@ -417,4 +475,14 @@ export const deleteDeal = asyncHandler(async (req, res) => {
   });
 
   return sendSuccess(res, { deleted: true });
+});
+
+export const assessDealRisk = asyncHandler(async (req, res) => {
+  const result = await assessSingleDealRiskWithAi(req.params.id, req.user);
+  return sendSuccess(res, result);
+});
+
+export const assessDealsRiskBatchController = asyncHandler(async (req, res) => {
+  const result = await assessDealsRiskBatch(req.body.dealIds, req.user);
+  return sendSuccess(res, result);
 });

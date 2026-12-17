@@ -23,10 +23,12 @@ function serializeSafeUser(userDoc, permissions) {
     id: String(userDoc._id || userDoc.id),
     first_name: userDoc.first_name,
     last_name: userDoc.last_name,
+    username: userDoc.username || '',
     email: userDoc.email,
     mobile: userDoc.mobile || '',
     role: userDoc.role,
     status: userDoc.status,
+    must_change_password: Boolean(userDoc.must_change_password),
     manager_id: userDoc.manager_id ? String(userDoc.manager_id) : null,
     department: userDoc.department || '',
     designation: userDoc.designation || '',
@@ -273,6 +275,10 @@ export const forgotPassword = asyncHandler(async (req, res) => {
 
 export const changePassword = asyncHandler(async (req, res) => {
   const { currentPassword, newPassword } = req.body;
+  if (currentPassword === newPassword) {
+    throw new AppError('New password must be different from your current password.', 400);
+  }
+
   const user = await User.findById(req.user.id).select('+password_hash');
 
   if (!user || !(await verifyPassword(currentPassword, user.password_hash))) {
@@ -280,12 +286,24 @@ export const changePassword = asyncHandler(async (req, res) => {
   }
 
   user.password_hash = await hashPassword(newPassword);
+  user.must_change_password = false;
+  user.password_changed_at = new Date();
   await user.save();
 
   await RefreshToken.updateMany(
     { user_id: user._id, revoked_at: null },
     { $set: { revoked_at: new Date() } }
   );
+
+  const newAccessToken = signAccessToken(user);
+  const newRefreshToken = signRefreshToken(user);
+  await RefreshToken.create({
+    user_id: user._id,
+    token_hash: hashToken(newRefreshToken),
+    expires_at: new Date(Date.now() + env.refreshCookieMaxAgeMs),
+    user_agent: String(req.headers['user-agent'] || '').slice(0, 200),
+  });
+  setRefreshCookie(req, res, newRefreshToken);
 
   await writeAuditLog({
     userId: user._id,
@@ -297,7 +315,12 @@ export const changePassword = asyncHandler(async (req, res) => {
     ipAddress: req.ip || '',
   });
 
-  return sendSuccess(res, { message: 'Password updated successfully.' });
+  const permissions = await getRolePermissions(user.role);
+  return sendSuccess(res, {
+    message: 'Password updated successfully.',
+    accessToken: newAccessToken,
+    user: serializeSafeUser(user, permissions),
+  });
 });
 
 export const getMe = asyncHandler(async (req, res) => {

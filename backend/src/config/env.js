@@ -40,12 +40,34 @@ export const env = {
   rateLimitMax: Number(process.env.RATE_LIMIT_MAX) || 300,
   authRateLimitMax: Number(process.env.AUTH_RATE_LIMIT_MAX) || 40,
   smtp: {
-    host: process.env.SMTP_HOST || '',
+    host: process.env.SMTP_HOST?.trim() || '',
     port: Number(process.env.SMTP_PORT) || 587,
     secure: process.env.SMTP_SECURE === 'true',
-    user: process.env.SMTP_USER || '',
+    user: process.env.SMTP_USER?.trim() || '',
     pass: process.env.SMTP_PASS || '',
-    from: process.env.SMTP_FROM || 'Vantage CRM <no-reply@vantagecrm.io>',
+    fromName: process.env.EMAIL_FROM_NAME?.trim() || 'Sosapient CRM',
+    fromAddress: process.env.EMAIL_FROM_ADDRESS?.trim() || 'no-reply@sosapient.in',
+    from:
+      process.env.SMTP_FROM?.trim() ||
+      `"${(process.env.EMAIL_FROM_NAME?.trim() || 'Sosapient CRM').replace(/"/g, '')}" <${
+        process.env.EMAIL_FROM_ADDRESS?.trim() || 'no-reply@sosapient.in'
+      }>`,
+  },
+  company: {
+    name: process.env.COMPANY_NAME?.trim() || 'Sosapient CRM',
+    logoUrl: process.env.COMPANY_LOGO_URL?.trim() || '',
+    website: process.env.COMPANY_WEBSITE?.trim() || 'https://sosapient.in',
+    supportEmail:
+      process.env.COMPANY_SUPPORT_EMAIL?.trim() ||
+      process.env.EMAIL_FROM_ADDRESS?.trim() ||
+      'support@sosapient.in',
+    phone: process.env.COMPANY_PHONE?.trim() || '',
+    frontendUrl: (
+      process.env.FRONTEND_URL?.trim() ||
+      process.env.APP_URL?.trim() ||
+      process.env.SITE_URL?.trim() ||
+      'http://localhost:3000'
+    ).replace(/\/+$/, ''),
   },
   maxUploadBytes: (Number(process.env.MAX_UPLOAD_MB) || 5) * 1024 * 1024,
   ai: {

@@ -1,13 +1,19 @@
 import dotenv from 'dotenv';
 import express from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { createApp } from './backend/src/app.js';
 import { connectDatabase, disconnectDatabase } from './backend/src/config/db.js';
 import { globalErrorHandler } from './backend/src/middleware/error.middleware.js';
+import { closeSocketServer, initSocketServer } from './backend/src/realtime/socket.js';
 import { getIndexNowKey } from './backend/src/services/indexnow.service.js';
 import { seedDatabaseIfEmpty } from './backend/src/services/seed.service.js';
+import {
+  startEmailSequenceWorker,
+  stopEmailSequenceWorker,
+} from './backend/src/services/emailSequence.service.js';
 import {
   BRAND_NAME,
   PUBLIC_INDEXABLE_PATHS,
@@ -98,6 +104,26 @@ function injectSeoIntoHtml(
     .replace('<!--SEO_HEAD_TAGS-->', headTags);
 }
 
+function resolveListenPort(): number {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--port' && args[i + 1]) {
+      const parsed = Number(args[i + 1]);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    } else if (arg.startsWith('--port=')) {
+      const parsed = Number(arg.slice('--port='.length));
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+  }
+  if (process.env.NODE_ENV !== 'production') {
+    const envPort = Number(process.env.PORT);
+    if (envPort && envPort !== 8080) return envPort;
+    return 3000;
+  }
+  return Number(process.env.PORT) || 3000;
+}
+
 async function startServer() {
   let dbReadyError: Error | null = null;
 
@@ -112,7 +138,8 @@ async function startServer() {
 
   const rootApp = express();
   rootApp.set('trust proxy', 1);
-  const PORT = Number(process.env.PORT) || 3000;
+  const httpServer = http.createServer(rootApp);
+  const PORT = resolveListenPort();
   const isProd = process.env.NODE_ENV === 'production';
 
   // Enforce HTTPS redirect behind production reverse proxies (exempting localhost & health checks)
@@ -303,8 +330,12 @@ async function startServer() {
   rootApp.use(apiApp);
 
   if (!isProd) {
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: hmrDisabled ? false : { server: httpServer },
+      },
       appType: 'custom',
     });
     rootApp.use(vite.middlewares);
@@ -350,11 +381,16 @@ async function startServer() {
 
   rootApp.use(globalErrorHandler);
 
-  const server = rootApp.listen(PORT, '0.0.0.0', () => {
-    console.log(`SoSapient CRM (MongoDB) listening on http://0.0.0.0:${PORT}`);
+  initSocketServer(httpServer);
+  startEmailSequenceWorker();
+
+  const server = httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`SoSapient CRM (MongoDB + Socket.IO) listening on http://0.0.0.0:${PORT}`);
   });
 
   const shutdown = async () => {
+    stopEmailSequenceWorker();
+    await closeSocketServer().catch(() => {});
     server.close(async () => {
       await disconnectDatabase();
       process.exit(0);

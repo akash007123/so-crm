@@ -227,3 +227,60 @@ export async function embedTextsWithOpenAi({
   const vectors = Array.isArray(data?.data) ? data.data.map((item) => item.embedding || []) : [];
   return { embeddings: vectors, model, dimensions: vectors[0]?.length || 0 };
 }
+
+export async function generateStructuredJsonWithOpenAi({
+  systemInstruction,
+  prompt,
+  model = env.ai.openaiModel || 'gpt-4o-mini',
+  timeoutMs = env.ai.requestTimeoutMs,
+}) {
+  const apiKey = assertOpenAiKey();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: `${systemInstruction}\nReturn valid JSON only.` },
+          { role: 'user', content: prompt },
+        ],
+      }),
+      signal: controller.signal,
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data?.error?.message || `OpenAI request failed (${res.status})`);
+      err.code = res.status === 429 ? 'AI_RATE_LIMITED' : 'AI_PROVIDER_ERROR';
+      err.statusCode = res.status === 429 ? 429 : 502;
+      throw err;
+    }
+
+    const rawText = String(data?.choices?.[0]?.message?.content || '{}').trim();
+    const cleaned = rawText
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    const parsed = JSON.parse(cleaned || '{}');
+
+    return {
+      data: parsed,
+      usage: {
+        promptTokens: Number(data?.usage?.prompt_tokens) || 0,
+        completionTokens: Number(data?.usage?.completion_tokens) || 0,
+        totalTokens: Number(data?.usage?.total_tokens) || 0,
+      },
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+

@@ -100,6 +100,9 @@ export function StatusLabel({ status }: { status: string }) {
     Assigned: { text: 'text-emerald-700 dark:text-emerald-400', dot: 'bg-emerald-500' },
     REASSIGNED: { text: 'text-[#635BDB] dark:text-[#A5B4FC]', dot: 'bg-[#635BDB] dark:bg-[#A5B4FC]' },
     Reassigned: { text: 'text-[#635BDB] dark:text-[#A5B4FC]', dot: 'bg-[#635BDB] dark:bg-[#A5B4FC]' },
+    Paused: { text: 'text-amber-700 dark:text-amber-400', dot: 'bg-amber-500' },
+    Cancelled: { text: 'text-slate-500 dark:text-slate-400', dot: 'bg-slate-400' },
+    Critical: { text: 'text-rose-700 dark:text-rose-400', dot: 'bg-rose-500' },
   };
 
   const style = map[status] || { text: 'text-slate-700 dark:text-slate-300', dot: 'bg-slate-400' };

@@ -17,6 +17,19 @@ export async function getTeamUserIds(managerId) {
   return [String(managerId), ...reports.map((r) => String(r._id))];
 }
 
+const PASSWORD_CHANGE_ALLOWED_PATHS = [
+  '/api/v1/auth/change-password',
+  '/api/v1/auth/me',
+  '/api/v1/auth/logout',
+  '/api/v1/auth/refresh',
+  '/api/v1/health',
+];
+
+function isPasswordChangeExemptPath(originalUrl = '') {
+  const pathOnly = String(originalUrl).split('?')[0].replace(/\/+$/, '') || '/';
+  return PASSWORD_CHANGE_ALLOWED_PATHS.includes(pathOnly);
+}
+
 export async function requireAuth(req, _res, next) {
   try {
     const authHeader = req.headers.authorization || '';
@@ -36,16 +49,29 @@ export async function requireAuth(req, _res, next) {
       return next(new AppError('Account is inactive or not found.', 403));
     }
 
+    const mustChangePassword = Boolean(user.must_change_password);
+    if (mustChangePassword && !isPasswordChangeExemptPath(req.originalUrl || req.url)) {
+      return next(
+        new AppError(
+          'Password change required on first login before accessing CRM resources.',
+          403,
+          { code: 'PASSWORD_CHANGE_REQUIRED' }
+        )
+      );
+    }
+
     const permissions = await getRolePermissions(user.role);
     req.user = {
       id: String(user._id),
       _id: user._id,
       first_name: user.first_name,
       last_name: user.last_name,
+      username: user.username || '',
       email: user.email,
       mobile: user.mobile || '',
       role: user.role,
       status: user.status,
+      must_change_password: mustChangePassword,
       manager_id: user.manager_id ? String(user.manager_id) : null,
       department: user.department || '',
       designation: user.designation || '',

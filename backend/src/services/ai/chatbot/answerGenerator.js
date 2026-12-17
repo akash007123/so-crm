@@ -1,4 +1,5 @@
-import { AIConversation, AIMessage, AIUsageLog } from '../../../models/index.js';
+import { AIConversation, AIMessage, AIUsageLog, Deal, Lead } from '../../../models/index.js';
+import { canAccessLeadRecord, getTeamUserIds } from '../../../middleware/auth.middleware.js';
 import { getActiveAiConfig, streamGroundedAnswer } from '../provider/llmProvider.js';
 import { classifyIntent } from './intentService.js';
 import { planAndExecuteTools } from './queryPlanner.js';
@@ -11,11 +12,49 @@ function makeConversationTitle(message) {
   return clean.length > 64 ? `${clean.slice(0, 61)}...` : clean;
 }
 
+async function resolveVerifiedContextEntity(user, contextEntity) {
+  if (!contextEntity?.id || !contextEntity?.type) return null;
+  if (user.role === 'HR') return null;
+
+  if (contextEntity.type === 'lead') {
+    const lead = await Lead.findOne({ _id: contextEntity.id, is_deleted: false })
+      .select('first_name last_name company_name assigned_to assigned_manager')
+      .lean();
+    if (!lead || !(await canAccessLeadRecord(user, lead))) return null;
+    return {
+      type: 'lead',
+      id: String(lead._id),
+      label: `${lead.first_name || ''} ${lead.last_name || ''} (${lead.company_name || ''})`.trim(),
+    };
+  }
+
+  if (contextEntity.type === 'deal') {
+    const deal = await Deal.findOne({ _id: contextEntity.id, is_deleted: false })
+      .select('deal_title assigned_to')
+      .lean();
+    if (!deal) return null;
+    if (user.role === 'Sales Executive' && String(deal.assigned_to || '') !== String(user._id)) {
+      return null;
+    }
+    if (user.role === 'Manager') {
+      const teamIds = (await getTeamUserIds(user._id)).map(String);
+      if (!teamIds.includes(String(deal.assigned_to || ''))) return null;
+    }
+    return {
+      type: 'deal',
+      id: String(deal._id),
+      label: deal.deal_title || 'Deal',
+    };
+  }
+  return null;
+}
+
 export async function runAiChatTurn({
   user,
   message,
   conversationId = null,
   contextPage = 'dashboard',
+  contextEntity = null,
   operation = 'chat',
   signal,
   onStatus,
@@ -48,7 +87,16 @@ export async function runAiChatTurn({
     .lean();
   const history = historyDocs.reverse();
 
-  const intentInfo = classifyIntent(message, conversation.lastRecordRef);
+  const verifiedContextRef = await resolveVerifiedContextEntity(user, contextEntity);
+  const effectiveRecordRef = verifiedContextRef || conversation.lastRecordRef;
+  if (verifiedContextRef) {
+    conversation.lastRecordRef = verifiedContextRef;
+  }
+
+  const intentInfo = classifyIntent(message, effectiveRecordRef);
+  if (verifiedContextRef && !intentInfo.coreferenceTarget) {
+    intentInfo.coreferenceTarget = verifiedContextRef;
+  }
   await AIMessage.create({
     conversationId: conversation._id,
     userId: user._id,

@@ -4,6 +4,7 @@ import { Activity, Deal, DealStageHistory, Lead } from '../../../models/index.js
 import { canAccessScopedRecord } from '../../../middleware/auth.middleware.js';
 import { ACTIVITY_TYPES, DEAL_STAGES, LEAD_STATUSES, PRIORITIES } from '../../../constants/scoring.js';
 import { writeAuditLog } from '../../audit.service.js';
+import { notifyAdminsCrmActivity } from '../../notification.service.js';
 import { syncActivityKnowledge, syncDealKnowledge, syncLeadKnowledge } from '../rag/documentIngestionService.js';
 import { getActiveAiConfig } from '../provider/llmProvider.js';
 import { buildLeadScopeFilter } from './leadTools.js';
@@ -213,6 +214,43 @@ export async function executeConfirmedAction(user, pendingAction, ipAddress = ''
     lead.lead_status = payload.newStatus;
     lead.updated_by = user._id;
     await lead.save();
+
+    if (prev !== lead.lead_status) {
+      const actorFullName = `${user.first_name} ${user.last_name}`.trim();
+      const leadFullName = `${lead.first_name} ${lead.last_name}`.trim();
+      const isLost = lead.lead_status === 'Lost';
+      const isConverted = lead.lead_status === 'Converted';
+      await notifyAdminsCrmActivity({
+        actor: user,
+        excludeActor: user.role === 'Admin',
+        eventType: isLost
+          ? 'LEAD_LOST'
+          : isConverted
+            ? 'LEAD_CONVERTED'
+            : 'LEAD_STATUS_CHANGED',
+        priority: isLost || isConverted || ['Qualified', 'Negotiation'].includes(lead.lead_status) ? 'high' : 'normal',
+        type: isLost ? 'alert' : isConverted ? 'success' : 'info',
+        title: isLost
+          ? `Lead Marked Lost · ${leadFullName}`
+          : isConverted
+            ? `Lead Converted · ${leadFullName}`
+            : `Lead Status Updated · ${leadFullName}`,
+        message: `${actorFullName} (${user.role}) updated ${leadFullName} (${lead.company_name}) from ${prev} to ${lead.lead_status}.`,
+        entityType: 'lead',
+        entityId: lead._id,
+        dedupeKeyPrefix: isConverted ? `lead_converted:${lead._id}` : '',
+        metadata: {
+          leadId: String(lead._id),
+          leadCode: lead.lead_code,
+          leadName: leadFullName,
+          companyName: lead.company_name,
+          previousStatus: prev,
+          newStatus: lead.lead_status,
+          action: isLost ? 'Lead Marked Lost' : isConverted ? 'Lead Converted' : 'Status Updated',
+          timestamp: new Date().toISOString(),
+        },
+      });
+    }
 
     await writeAuditLog({
       userId: user._id,

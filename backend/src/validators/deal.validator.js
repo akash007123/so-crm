@@ -10,8 +10,15 @@ export const dealCreateSchema = z.object({
   health_status: z.enum(['On Track', 'Need Attention', 'At Risk']).optional().default('On Track'),
   probability: z.coerce.number().min(0).max(100).optional(),
   expected_closing_date: z.string().trim().max(30).optional().default(''),
+  lead_id: z
+    .string()
+    .trim()
+    .regex(/^[a-fA-F0-9]{24}$/, 'Invalid lead ID.')
+    .optional()
+    .nullable(),
   assigned_to: z.string().trim().optional().nullable(),
   product_service: z.string().trim().max(140).optional().default(''),
+  lead_source: z.string().trim().max(80).optional().default(''),
   priority: z.enum(PRIORITIES).optional().default('Medium'),
   description: z.string().trim().max(2000).optional().default(''),
 });
@@ -20,4 +27,11 @@ export const dealUpdateSchema = dealCreateSchema.partial();
 
 export const dealStageSchema = z.object({
   pipeline_stage: z.enum(DEAL_STAGES, { errorMap: () => ({ message: 'Invalid pipeline stage.' }) }),
+});
+
+export const dealAiRiskBatchSchema = z.object({
+  dealIds: z
+    .array(z.string().trim().regex(/^[a-fA-F0-9]{24}$/, 'Invalid deal ID.'))
+    .min(1, 'Select at least one deal to assess.')
+    .max(20, 'Maximum 20 deals per batch scan.'),
 });

@@ -39,6 +39,8 @@ interface EmailComposerModalProps {
   lead?: Lead | LeadDetail | null;
   initialTemplateId?: string | null;
   initialDirection?: 'Outbound' | 'Inbound';
+  initialSubject?: string;
+  initialBody?: string;
   onSent?: () => void;
 }
 
@@ -48,6 +50,8 @@ export function EmailComposerModal({
   lead,
   initialTemplateId = null,
   initialDirection = 'Outbound',
+  initialSubject = '',
+  initialBody = '',
   onSent,
 }: EmailComposerModalProps) {
   const { user } = useAuth();
@@ -97,7 +101,11 @@ export function EmailComposerModal({
         if (cancelled) return;
         setTemplates(tplRes.items);
 
-        if (initialTemplateId) {
+        if (initialSubject || initialBody) {
+          setSelectedTemplateId('');
+          setSubject(initialSubject || '');
+          setBody(initialBody || '');
+        } else if (initialTemplateId) {
           const found = tplRes.items.find((t) => t.id === initialTemplateId);
           if (found) {
             setSelectedTemplateId(found.id);

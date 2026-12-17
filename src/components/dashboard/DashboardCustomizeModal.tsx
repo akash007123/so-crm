@@ -32,6 +32,24 @@ export const SALES_KPI_CATALOG: DashboardItemMeta[] = [
 
 export const SALES_WIDGET_CATALOG: DashboardItemMeta[] = [
   {
+    id: 'w_target_progress',
+    label: 'Sales Target Progress & Team Goal Attainment',
+    description: 'Interactive quota progress gauge, pace benchmark, pipeline projection toggle, and rep attainment breakdown',
+    defaultSpan: '12',
+  },
+  {
+    id: 'w_pipeline_forecast',
+    label: 'Forecasted Revenue by Month',
+    description: 'Forward monthly Recharts forecast of weighted & open pipeline values by expected close date',
+    defaultSpan: '12',
+  },
+  {
+    id: 'w_revenue_forecast',
+    label: 'Q3 & Q4 Revenue Forecast Milestones',
+    description: 'Projected closed-won, probability-weighted pipeline, and Q3/Q4 target milestones',
+    defaultSpan: '12',
+  },
+  {
     id: 'w_revenue_trend',
     label: 'Revenue & Pipeline Performance',
     description: '6-month area chart comparing won revenue vs total deal volume',
@@ -72,6 +90,12 @@ export const SALES_WIDGET_CATALOG: DashboardItemMeta[] = [
     label: 'Upcoming & Overdue Follow-ups',
     description: 'Scheduled and overdue calls, demos, and follow-up activities',
     defaultSpan: '5',
+  },
+  {
+    id: 'w_recent_crm_activity',
+    label: 'Recent CRM Activity (Real-Time)',
+    description: 'Live feed of Sales Executive lead status updates, conversions, and assignments',
+    defaultSpan: '12',
   },
 ];
 

@@ -9,6 +9,7 @@ import {
   listAdminUsers,
   listAuditLogs,
   listScoringRules,
+  resendWelcomeEmail,
   triggerScoringRecalculation,
   updateAdminUser,
   updateCrmSettings,
@@ -34,6 +35,7 @@ adminRouter.use(requireAuth);
 // Users & Invitations
 adminRouter.get('/users', requirePermission('users:manage'), listAdminUsers);
 adminRouter.post('/users', requirePermission('users:manage'), validateRequest(createUserSchema), createAdminUser);
+adminRouter.post('/users/:id/resend-welcome', requirePermission('users:manage'), resendWelcomeEmail);
 adminRouter.patch('/users/:id', requirePermission('users:manage'), validateRequest(updateUserSchema), updateAdminUser);
 adminRouter.post('/invitations', requirePermission('users:manage'), validateRequest(inviteUserSchema), createInvitation);
 

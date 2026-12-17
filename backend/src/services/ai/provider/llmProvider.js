@@ -1,13 +1,15 @@
 import { env } from '../../../config/env.js';
-import { CrmSetting } from '../../../models/index.js';
+import { AIUsageLog, CrmSetting } from '../../../models/index.js';
 import {
   embedTextsWithGemini,
+  generateStructuredJsonWithGemini,
   isGeminiConfigured,
   planToolCallsWithGemini,
   streamTextWithGemini,
 } from './geminiProvider.js';
 import {
   embedTextsWithOpenAi,
+  generateStructuredJsonWithOpenAi,
   isOpenAiConfigured,
   planToolCallsWithOpenAi,
   streamTextWithOpenAi,
@@ -16,6 +18,16 @@ import {
 const AI_CONFIG_KEY = 'ai_assistant_config';
 const ALLOWED_PROVIDERS = ['gemini', 'openai'];
 const ALLOWED_VECTOR_PROVIDERS = ['mongodb', 'mongodb_atlas'];
+
+export const DEFAULT_AI_MODULES = {
+  assistant: true,
+  leadIntelligence: true,
+  communications: true,
+  naturalSearch: true,
+  analyticsInsights: true,
+  dailyBrief: true,
+  automations: true,
+};
 
 export const DEFAULT_AI_CONFIG = {
   enabled: env.ai.enabled,
@@ -30,12 +42,27 @@ export const DEFAULT_AI_CONFIG = {
   maxResults: env.ai.maxResults,
   maxHistoryMessages: env.ai.maxHistoryMessages,
   allowWriteActions: true,
+  dailyRequestLimit: 500,
+  modules: { ...DEFAULT_AI_MODULES },
 };
+
+function sanitizeModules(rawModules, fallback = DEFAULT_AI_MODULES) {
+  const next = { ...fallback };
+  if (!rawModules || typeof rawModules !== 'object') return next;
+  for (const key of Object.keys(DEFAULT_AI_MODULES)) {
+    if (typeof rawModules[key] === 'boolean') {
+      next[key] = rawModules[key];
+    }
+  }
+  return next;
+}
 
 export async function getActiveAiConfig() {
   try {
     const setting = await CrmSetting.findOne({ key: AI_CONFIG_KEY }).lean();
-    if (!setting?.value) return { ...DEFAULT_AI_CONFIG };
+    if (!setting?.value) {
+      return { ...DEFAULT_AI_CONFIG, modules: { ...DEFAULT_AI_MODULES } };
+    }
     const parsed = JSON.parse(setting.value);
     return {
       ...DEFAULT_AI_CONFIG,
@@ -43,15 +70,18 @@ export async function getActiveAiConfig() {
       provider: ALLOWED_PROVIDERS.includes(parsed.provider)
         ? parsed.provider
         : DEFAULT_AI_CONFIG.provider,
-      model: typeof parsed.model === 'string' && parsed.model.trim()
-        ? parsed.model.trim()
-        : DEFAULT_AI_CONFIG.model,
-      openaiModel: typeof parsed.openaiModel === 'string' && parsed.openaiModel.trim()
-        ? parsed.openaiModel.trim()
-        : DEFAULT_AI_CONFIG.openaiModel,
-      embeddingModel: typeof parsed.embeddingModel === 'string' && parsed.embeddingModel.trim()
-        ? parsed.embeddingModel.trim()
-        : DEFAULT_AI_CONFIG.embeddingModel,
+      model:
+        typeof parsed.model === 'string' && parsed.model.trim()
+          ? parsed.model.trim()
+          : DEFAULT_AI_CONFIG.model,
+      openaiModel:
+        typeof parsed.openaiModel === 'string' && parsed.openaiModel.trim()
+          ? parsed.openaiModel.trim()
+          : DEFAULT_AI_CONFIG.openaiModel,
+      embeddingModel:
+        typeof parsed.embeddingModel === 'string' && parsed.embeddingModel.trim()
+          ? parsed.embeddingModel.trim()
+          : DEFAULT_AI_CONFIG.embeddingModel,
       openaiEmbeddingModel:
         typeof parsed.openaiEmbeddingModel === 'string' && parsed.openaiEmbeddingModel.trim()
           ? parsed.openaiEmbeddingModel.trim()
@@ -68,9 +98,14 @@ export async function getActiveAiConfig() {
         typeof parsed.allowWriteActions === 'boolean'
           ? parsed.allowWriteActions
           : DEFAULT_AI_CONFIG.allowWriteActions,
+      dailyRequestLimit: Math.min(
+        10000,
+        Math.max(20, Number(parsed.dailyRequestLimit) || DEFAULT_AI_CONFIG.dailyRequestLimit)
+      ),
+      modules: sanitizeModules(parsed.modules, DEFAULT_AI_MODULES),
     };
   } catch {
-    return { ...DEFAULT_AI_CONFIG };
+    return { ...DEFAULT_AI_CONFIG, modules: { ...DEFAULT_AI_MODULES } };
   }
 }
 
@@ -109,12 +144,21 @@ export async function saveAiConfig(updates, updatedBy = null) {
     ...(typeof updates.allowWriteActions === 'boolean'
       ? { allowWriteActions: updates.allowWriteActions }
       : {}),
+    ...(updates.dailyRequestLimit !== undefined
+      ? {
+          dailyRequestLimit: Math.min(
+            10000,
+            Math.max(20, Number(updates.dailyRequestLimit) || current.dailyRequestLimit)
+          ),
+        }
+      : {}),
+    modules: sanitizeModules(updates.modules, current.modules || DEFAULT_AI_MODULES),
   };
 
   await CrmSetting.findOneAndUpdate(
     { key: AI_CONFIG_KEY },
     { value: JSON.stringify(next), updated_by: updatedBy || null },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
 
   return next;
@@ -139,17 +183,111 @@ export async function getProviderStatus() {
     allowWriteActions: config.allowWriteActions,
     maxResults: config.maxResults,
     maxHistoryMessages: config.maxHistoryMessages,
+    dailyRequestLimit: config.dailyRequestLimit,
+    modules: config.modules,
   };
 }
 
-export async function planWithTools({ systemInstruction, contents, functionDeclarations }) {
+export async function assertAiModuleEnabled(moduleKey = null) {
   const config = await getActiveAiConfig();
   if (!config.enabled) {
-    const err = new Error('AI Assistant is currently disabled by your CRM Administrator.');
+    const err = new Error('AI capabilities are currently disabled by your CRM Administrator.');
     err.code = 'AI_DISABLED';
     err.statusCode = 503;
     throw err;
   }
+  if (moduleKey && config.modules && config.modules[moduleKey] === false) {
+    const err = new Error(
+      `The AI "${moduleKey}" module is currently disabled in CRM Admin AI Settings.`
+    );
+    err.code = 'AI_MODULE_DISABLED';
+    err.statusCode = 403;
+    throw err;
+  }
+
+  // Enforce configurable daily request quota across workspace
+  const startOfDay = new Date();
+  startOfDay.setHours(0, 0, 0, 0);
+  const todayCount = await AIUsageLog.countDocuments({
+    created_at: { $gte: startOfDay },
+    status: { $in: ['success', 'error', 'timeout'] },
+  });
+  if (todayCount >= (config.dailyRequestLimit || 500)) {
+    const err = new Error(
+      `Daily AI request limit (${config.dailyRequestLimit}) reached. Increase the limit in Admin AI Settings or try again tomorrow.`
+    );
+    err.code = 'AI_QUOTA_EXCEEDED';
+    err.statusCode = 429;
+    throw err;
+  }
+
+  const activeConfigured =
+    config.provider === 'openai' ? isOpenAiConfigured() : isGeminiConfigured();
+  return { config, activeConfigured };
+}
+
+export async function generateStructuredJson({
+  systemInstruction,
+  prompt,
+  responseSchema,
+  moduleKey = null,
+  timeoutMs = env.ai.requestTimeoutMs,
+}) {
+  const { config } = await assertAiModuleEnabled(moduleKey);
+
+  if (config.provider === 'openai') {
+    const result = await generateStructuredJsonWithOpenAi({
+      systemInstruction,
+      prompt,
+      model: config.openaiModel,
+      timeoutMs,
+    });
+    return { ...result, provider: 'openai', model: config.openaiModel };
+  }
+
+  const result = await generateStructuredJsonWithGemini({
+    systemInstruction,
+    prompt,
+    responseSchema,
+    model: config.model,
+    timeoutMs,
+  });
+  return { ...result, provider: 'gemini', model: config.model };
+}
+
+export async function logAiUsage({
+  user,
+  operation,
+  intent = '',
+  provider = '',
+  model = '',
+  toolsInvoked = [],
+  usage = {},
+  latencyMs = 0,
+  status = 'success',
+  errorMessage = '',
+  conversationId = null,
+}) {
+  await AIUsageLog.create({
+    userId: user?._id || null,
+    userRole: user?.role || '',
+    conversationId,
+    operation,
+    provider,
+    model,
+    intent,
+    toolsInvoked,
+    promptTokens: Number(usage?.promptTokens) || 0,
+    completionTokens: Number(usage?.completionTokens) || 0,
+    totalTokens: Number(usage?.totalTokens) || 0,
+    latencyMs: Math.max(0, Math.round(Number(latencyMs) || 0)),
+    status,
+    errorMessage: String(errorMessage || '').slice(0, 500),
+  }).catch(() => {});
+}
+
+export async function planWithTools({ systemInstruction, contents, functionDeclarations }) {
+  const { config } = await assertAiModuleEnabled('assistant');
 
   if (config.provider === 'openai') {
     const result = await planToolCallsWithOpenAi({
@@ -171,13 +309,7 @@ export async function planWithTools({ systemInstruction, contents, functionDecla
 }
 
 export async function streamGroundedAnswer({ systemInstruction, contents, signal, onChunk }) {
-  const config = await getActiveAiConfig();
-  if (!config.enabled) {
-    const err = new Error('AI Assistant is currently disabled by your CRM Administrator.');
-    err.code = 'AI_DISABLED';
-    err.statusCode = 503;
-    throw err;
-  }
+  const { config } = await assertAiModuleEnabled('assistant');
 
   if (config.provider === 'openai') {
     const result = await streamTextWithOpenAi({

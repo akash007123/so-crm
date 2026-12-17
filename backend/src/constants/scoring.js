@@ -14,11 +14,42 @@ export const SCORING_FIELDS = [
   'industry',
   'priority',
   'inbound_email_count',
+  'outbound_email_count',
+  'email_reply_rate',
   'email_count',
   'activity_count',
   'has_phone',
   'has_follow_up',
 ];
+
+export const DEFAULT_SCORING_CONFIG = {
+  enabled: true,
+  urgentThreshold: 85,
+  hotThreshold: 70,
+  warmThreshold: 40,
+  autoSyncPriority: false,
+  emailEngagement: {
+    enabled: true,
+    outboundEmailPoints: 4,
+    inboundReplyPoints: 15,
+    replyRateBonusThresholdPct: 25,
+    replyRateBonusPoints: 10,
+    maxEmailPoints: 35,
+  },
+  dealSize: {
+    enabled: true,
+    useLinkedDealValue: true,
+    smallThreshold: 25000,
+    smallPoints: 5,
+    midThreshold: 100000,
+    midPoints: 15,
+    enterpriseThreshold: 300000,
+    enterprisePoints: 25,
+    strategicThreshold: 750000,
+    strategicPoints: 35,
+    maxDealPoints: 35,
+  },
+};
 
 export const SCORING_OPERATORS = [
   'gte',

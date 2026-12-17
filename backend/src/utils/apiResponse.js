@@ -15,7 +15,12 @@ export function sendError(res, error = 'Internal server error', statusCode = 500
     success: false,
     error,
   };
-  if (details && details.length > 0) {
+  if (
+    details &&
+    (Array.isArray(details)
+      ? details.length > 0
+      : typeof details === 'object' && Object.keys(details).length > 0)
+  ) {
     payload.details = details;
   }
   return res.status(statusCode).json(payload);

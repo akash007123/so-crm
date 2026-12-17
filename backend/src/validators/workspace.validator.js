@@ -46,3 +46,8 @@ export const targetCreateSchema = z.object({
   assigned_user_id: z.string().trim().optional().nullable(),
   assigned_manager_id: z.string().trim().optional().nullable(),
 });
+
+export const targetUpdateSchema = targetCreateSchema.partial().refine(
+  (val) => Object.keys(val).length > 0,
+  { message: 'At least one target field must be provided for update.' }
+);

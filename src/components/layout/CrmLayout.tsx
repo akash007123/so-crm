@@ -1,10 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  ArrowRight,
   BarChart3,
   Bell,
   Briefcase,
   CalendarClock,
+  CheckCheck,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -22,19 +24,36 @@ import {
   Shield,
   Sun,
   Target,
+  Trash2,
   UserCheck,
   Users,
   X,
   Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiFetch } from '../../api/client';
+import { apiFetch, getAccessToken } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import {
+  connectCrmSocket,
+  disconnectCrmSocket,
+  isCrmSocketConnected,
+  subscribeCrmSocketEvents,
+} from '../../services/socketClient';
 import type { NotificationItem, PageId } from '../../types/crm';
 import { Avatar, formatDateTime, Modal } from '../ui/Primitives';
 import { CRM_BTN_PRIMARY, CRM_BTN_SECONDARY, CRM_INPUT, CRM_LABEL } from '../ui/CrmDesignSystem';
 import { BrandLogo } from '../ui/BrandLogo';
 import { AiAssistantWidget } from '../ai-assistant/AiAssistantWidget';
+
+const NOTIFICATION_EVENT_LABELS: Record<string, string> = {
+  LEAD_STATUS_CHANGED: 'Status Changed',
+  LEAD_CONVERTED: 'Lead Converted',
+  LEAD_LOST: 'Lead Lost',
+  LEAD_ASSIGNED: 'Lead Assigned',
+  LEAD_REASSIGNED: 'Lead Reassigned',
+  LEAD_UPDATED: 'Lead Updated',
+  USER_CREATED: 'New User',
+};
 
 interface NavGroup {
   label: string;
@@ -201,6 +220,7 @@ export function CrmLayout({
   globalSearch,
   onGlobalSearchChange,
   onQuickAdd,
+  onOpenNotification,
   children,
 }: {
   activePage: PageId;
@@ -208,9 +228,10 @@ export function CrmLayout({
   globalSearch: string;
   onGlobalSearchChange: (q: string) => void;
   onQuickAdd: (type: 'lead' | 'deal' | 'activity') => void;
+  onOpenNotification?: (notif: NotificationItem) => void;
   children: React.ReactNode;
 }) {
-  const { user, theme, toggleTheme, logout, hasPermission } = useAuth();
+  const { user, theme, toggleTheme, logout, completePasswordChange, hasPermission } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [moduleQuery, setModuleQuery] = useState('');
@@ -222,23 +243,177 @@ export function CrmLayout({
   const [newPassword, setNewPassword] = useState('');
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notifFilter, setNotifFilter] = useState<'all' | 'unread'>('all');
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [socketLive, setSocketLive] = useState(() => isCrmSocketConnected());
   const headerMenuRef = useRef<HTMLDivElement>(null);
+  const onOpenNotificationRef = useRef(onOpenNotification);
+  onOpenNotificationRef.current = onOpenNotification;
 
-  const loadNotifications = async () => {
+  const canReadNotifications = hasPermission('notifications:read');
+
+  const loadNotifications = useCallback(async () => {
+    if (!user || user.must_change_password || !canReadNotifications) return;
+    setNotifLoading(true);
     try {
-      const data = await apiFetch<{ items: NotificationItem[]; unreadCount: number }>('/notifications');
-      setNotifications(data.items.slice(0, 6));
-      setUnreadCount(data.unreadCount);
+      const data = await apiFetch<{ items: NotificationItem[]; unreadCount: number }>(
+        '/notifications?limit=12'
+      );
+      setNotifications((data.items || []).slice(0, 12));
+      setUnreadCount(data.unreadCount || 0);
+    } catch {
+      // ignore transient network errors
+    } finally {
+      setNotifLoading(false);
+    }
+  }, [user?.id, user?.must_change_password, canReadNotifications]);
+
+  useEffect(() => {
+    loadNotifications();
+    const timer = window.setInterval(loadNotifications, 45000);
+    return () => window.clearInterval(timer);
+  }, [activePage, loadNotifications]);
+
+  useEffect(() => {
+    if (!user || user.must_change_password) {
+      setSocketLive(false);
+      disconnectCrmSocket();
+      return;
+    }
+
+    const sock = connectCrmSocket(getAccessToken());
+    if (sock?.connected) {
+      setSocketLive(true);
+    }
+
+    const unsubscribe = subscribeCrmSocketEvents({
+      onReady: ({ unreadCount: serverUnread }) => {
+        setSocketLive(true);
+        if (typeof serverUnread === 'number') {
+          setUnreadCount(serverUnread);
+        }
+        loadNotifications();
+      },
+      onDisconnect: () => {
+        setSocketLive(false);
+      },
+      onConnectError: () => {
+        setSocketLive(false);
+      },
+      onNotificationNew: ({ notification, unreadCount: serverUnread }) => {
+        if (!notification?.id) return;
+        setSocketLive(true);
+        setNotifications((prev) => {
+          const exists = prev.some((item) => item.id === notification.id);
+          const merged = exists
+            ? prev.map((item) => (item.id === notification.id ? notification : item))
+            : [notification, ...prev];
+          return merged.slice(0, 12);
+        });
+        if (typeof serverUnread === 'number') {
+          setUnreadCount(serverUnread);
+        } else {
+          setUnreadCount((c) => c + 1);
+        }
+
+        const openAction =
+          notification.entity_id && onOpenNotificationRef.current
+            ? {
+                label: notification.entity_type === 'lead' ? 'View Lead' : 'Open',
+                onClick: () => {
+                  onOpenNotificationRef.current?.(notification);
+                },
+              }
+            : undefined;
+
+        if (notification.priority === 'high' || notification.type === 'success') {
+          toast.success(notification.title, {
+            description: notification.message,
+            action: openAction,
+          });
+        } else if (notification.type === 'warning' || notification.type === 'alert') {
+          toast.warning(notification.title, {
+            description: notification.message,
+            action: openAction,
+          });
+        } else {
+          toast.info(notification.title, {
+            description: notification.message,
+            action: openAction,
+          });
+        }
+      },
+      onNotificationSync: ({ unreadCount: serverUnread, readId, markAll }) => {
+        if (typeof serverUnread === 'number') {
+          setUnreadCount(serverUnread);
+        }
+        if (markAll) {
+          setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
+        } else if (readId) {
+          setNotifications((prev) =>
+            prev.map((n) => (n.id === readId ? { ...n, is_read: 1 } : n))
+          );
+        }
+      },
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [user?.id, user?.must_change_password, loadNotifications]);
+
+  const handleMarkNotificationRead = async (
+    notif: NotificationItem,
+    e?: React.MouseEvent
+  ) => {
+    if (e) e.stopPropagation();
+    if (notif.is_read === 1) return;
+    try {
+      const res = await apiFetch<{ unreadCount?: number }>(`/notifications/${notif.id}/read`, {
+        method: 'PATCH',
+      });
+      setNotifications((prev) =>
+        prev.map((item) => (item.id === notif.id ? { ...item, is_read: 1 } : item))
+      );
+      if (typeof res?.unreadCount === 'number') {
+        setUnreadCount(res.unreadCount);
+      } else {
+        setUnreadCount((c) => Math.max(0, c - 1));
+      }
     } catch {
       // ignore
     }
   };
 
-  useEffect(() => {
-    loadNotifications();
-    const timer = window.setInterval(loadNotifications, 30000);
-    return () => window.clearInterval(timer);
-  }, [activePage]);
+  const handleDeleteNotification = async (
+    notif: NotificationItem,
+    e: React.MouseEvent
+  ) => {
+    e.stopPropagation();
+    try {
+      const res = await apiFetch<{ unreadCount?: number }>(`/notifications/${notif.id}`, {
+        method: 'DELETE',
+      });
+      setNotifications((prev) => prev.filter((item) => item.id !== notif.id));
+      if (typeof res?.unreadCount === 'number') {
+        setUnreadCount(res.unreadCount);
+      } else if (notif.is_read === 0) {
+        setUnreadCount((c) => Math.max(0, c - 1));
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Unable to dismiss notification.');
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      await apiFetch('/notifications/read-all', { method: 'PATCH' });
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
+      setUnreadCount(0);
+    } catch (err: any) {
+      toast.error(err?.message || 'Unable to mark notifications read.');
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -267,10 +442,7 @@ export function CrmLayout({
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await apiFetch('/auth/change-password', {
-        method: 'POST',
-        body: JSON.stringify({ currentPassword, newPassword }),
-      });
+      await completePasswordChange(currentPassword, newPassword);
       toast.success('Password updated successfully.');
       setCurrentPassword('');
       setNewPassword('');
@@ -653,64 +825,248 @@ export function CrmLayout({
             </button>
 
             {/* Notifications */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setNotifOpen((o) => !o);
-                  setQuickAddOpen(false);
-                  setProfileOpen(false);
-                }}
-                className="relative h-9 w-9 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
-                aria-label="Notifications"
-                aria-expanded={notifOpen}
-              >
-                <Bell className="h-4 w-4" />
-                {unreadCount > 0 && (
-                  <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-[#635BDB] text-white text-[9px] font-mono font-bold flex items-center justify-center">
-                    {unreadCount > 9 ? '9+' : unreadCount}
-                  </span>
-                )}
-              </button>
-
-              {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl z-40 overflow-hidden">
-                  <div className="px-4 py-3 bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                    <span className="text-xs font-display font-semibold text-slate-900 dark:text-slate-100">
-                      Notifications · {unreadCount} unread
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNotifOpen(false);
-                        onNavigate('notifications');
-                      }}
-                      className="text-xs font-medium text-[#635BDB] dark:text-[#A5B4FC] hover:underline"
+            {canReadNotifications && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextOpen = !notifOpen;
+                    setNotifOpen(nextOpen);
+                    setQuickAddOpen(false);
+                    setProfileOpen(false);
+                    if (nextOpen) {
+                      void loadNotifications();
+                    }
+                  }}
+                  className={`relative h-9 w-9 inline-flex items-center justify-center rounded-lg transition-colors ${
+                    notifOpen
+                      ? 'bg-[#635BDB]/10 text-[#635BDB] dark:text-[#A5B4FC]'
+                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                  aria-label={
+                    unreadCount > 0
+                      ? `Notifications (${unreadCount} unread)`
+                      : 'Notifications'
+                  }
+                  aria-expanded={notifOpen}
+                  aria-haspopup="dialog"
+                  title={
+                    unreadCount > 0
+                      ? `${unreadCount} unread alert${unreadCount === 1 ? '' : 's'}`
+                      : 'Notifications'
+                  }
+                >
+                  <Bell className="h-4 w-4" />
+                  {unreadCount > 0 && (
+                    <span
+                      data-testid="header-unread-badge"
+                      className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#635BDB] text-white text-[10px] font-mono tabular-nums font-bold flex items-center justify-center ring-2 ring-white dark:ring-[#111827]"
                     >
-                      View all
-                    </button>
-                  </div>
-                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-                    {notifications.length === 0 ? (
-                      <p className="p-6 text-xs text-slate-500 text-center">You are all caught up.</p>
-                    ) : (
-                      notifications.map((n) => (
-                        <div
-                          key={n.id}
-                          className={`px-4 py-3 text-xs ${
-                            n.is_read === 0 ? 'bg-[#635BDB]/5 dark:bg-[#635BDB]/10' : ''
-                          }`}
-                        >
-                          <p className="font-semibold text-slate-900 dark:text-slate-100">{n.title}</p>
-                          <p className="text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">{n.message}</p>
-                          <p className="text-[11px] text-slate-400 mt-1 font-mono">{formatDateTime(n.created_at)}</p>
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </span>
+                  )}
+                </button>
+
+                {notifOpen && (
+                  <div
+                    role="dialog"
+                    aria-label="Real-time CRM notifications"
+                    className="absolute right-0 mt-2 w-[26rem] max-w-[calc(100vw-1.5rem)] bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl z-40 overflow-hidden"
+                  >
+                    <div className="px-4 py-3 bg-slate-50/90 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xs font-display font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                            {user?.role === 'Admin' ? 'Admin Alerts' : 'Notifications'}
+                          </span>
+                          <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
+                            ·
+                          </span>
+                          <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                            {unreadCount} unread
+                          </span>
                         </div>
-                      ))
-                    )}
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          {socketLive && (
+                            <span
+                              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap"
+                              title="Real-time WebSocket stream connected"
+                            >
+                              <span
+                                className="h-1.5 w-1.5 rounded-full bg-emerald-500"
+                                aria-hidden="true"
+                              />
+                              <span>Live</span>
+                            </span>
+                          )}
+                          {unreadCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={handleMarkAllRead}
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:underline whitespace-nowrap shrink-0"
+                            >
+                              <CheckCheck className="h-3 w-3 text-[#635BDB] dark:text-[#A5B4FC]" />
+                              <span>Mark all read</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800/80">
+                          <button
+                            type="button"
+                            onClick={() => setNotifFilter('all')}
+                            className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                              notifFilter === 'all'
+                                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                            }`}
+                          >
+                            All
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setNotifFilter('unread')}
+                            className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                              notifFilter === 'unread'
+                                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                            }`}
+                          >
+                            Unread ({unreadCount})
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNotifOpen(false);
+                            onNavigate('notifications');
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-[#635BDB] dark:text-[#A5B4FC] hover:underline whitespace-nowrap shrink-0"
+                        >
+                          <span>View all</span>
+                          <ArrowRight className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="max-h-96 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                      {(() => {
+                        const displayed =
+                          notifFilter === 'unread'
+                            ? notifications.filter((n) => n.is_read === 0)
+                            : notifications;
+
+                        if (notifLoading && notifications.length === 0) {
+                          return (
+                            <div className="p-5 space-y-3">
+                              {[0, 1, 2].map((idx) => (
+                                <div key={idx} className="space-y-1.5 animate-pulse">
+                                  <div className="h-3 w-40 bg-slate-200 dark:bg-slate-800 rounded" />
+                                  <div className="h-2.5 w-full bg-slate-100 dark:bg-slate-800/70 rounded" />
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        }
+
+                        if (displayed.length === 0) {
+                          return (
+                            <div className="px-6 py-8 text-center space-y-1">
+                              <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                                {notifFilter === 'unread'
+                                  ? 'No unread alerts'
+                                  : 'You are all caught up'}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                Real-time lead updates, conversions, and account alerts appear here.
+                              </p>
+                            </div>
+                          );
+                        }
+
+                        return displayed.map((n) => {
+                          const eventLabel = n.event_type
+                            ? NOTIFICATION_EVENT_LABELS[n.event_type] || ''
+                            : '';
+                          const clickable = Boolean(n.entity_id && onOpenNotificationRef.current);
+
+                          return (
+                            <div
+                              key={n.id}
+                              onClick={async () => {
+                                await handleMarkNotificationRead(n);
+                                setNotifOpen(false);
+                                onOpenNotificationRef.current?.(n);
+                              }}
+                              className={`px-4 py-3 text-xs transition-colors ${
+                                clickable ? 'cursor-pointer' : ''
+                              } ${
+                                n.is_read === 0
+                                  ? 'bg-[#635BDB]/5 dark:bg-[#635BDB]/10 hover:bg-[#635BDB]/10'
+                                  : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 min-w-0">
+                                  {n.is_read === 0 && (
+                                    <span
+                                      className="h-1.5 w-1.5 rounded-full bg-[#635BDB] shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  <span className="truncate">{n.title}</span>
+                                </p>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {n.is_read === 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => handleMarkNotificationRead(n, e)}
+                                      className="text-[10px] font-medium text-[#635BDB] dark:text-[#A5B4FC] hover:underline whitespace-nowrap"
+                                    >
+                                      Mark read
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleDeleteNotification(n, e)}
+                                    aria-label="Dismiss notification"
+                                    title="Dismiss"
+                                    className="p-1 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              <p className="text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
+                                {n.message}
+                              </p>
+
+                              <div className="flex items-center justify-between gap-2 mt-1.5 text-[11px] text-slate-400">
+                                <span className="truncate font-mono tabular-nums">
+                                  {[eventLabel, n.actor_name, formatDateTime(n.created_at)]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </span>
+                                {clickable && (
+                                  <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[#635BDB] dark:text-[#A5B4FC] shrink-0 whitespace-nowrap">
+                                    <span>Open</span>
+                                    <ArrowRight className="h-2.5 w-2.5" />
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        });
+                      })()}
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
             {/* Divider */}
             <div className="hidden sm:block h-5 w-px bg-slate-200 dark:bg-slate-800 mx-0.5" aria-hidden="true" />

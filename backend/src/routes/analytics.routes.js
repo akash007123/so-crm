@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  exportAnalyticsCsv,
   getDashboardLayout,
   getDashboardOverview,
   getTvOverview,
@@ -14,6 +15,7 @@ export const analyticsRouter = Router();
 analyticsRouter.use(requireAuth);
 
 analyticsRouter.get('/overview', getDashboardOverview);
+analyticsRouter.get('/export', exportAnalyticsCsv);
 analyticsRouter.get('/tv-overview', requirePermission('dashboard:tv'), getTvOverview);
 analyticsRouter.get('/layout', getDashboardLayout);
 analyticsRouter.put('/layout', validateRequest(dashboardLayoutSchema), saveDashboardLayout);

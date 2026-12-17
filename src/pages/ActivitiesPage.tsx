@@ -39,6 +39,44 @@ const ACTIVITY_TYPES: Activity['activity_type'][] = [
   'Task',
 ];
 
+type DateRangePreset = 'all' | 'today' | 'last7' | 'next7' | 'last30' | 'this_month' | 'custom';
+
+function toIsoDate(dt: Date): string {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getPresetBounds(preset: DateRangePreset): { startDate: string; endDate: string } {
+  const now = new Date();
+  const today = toIsoDate(now);
+  if (preset === 'today') {
+    return { startDate: today, endDate: today };
+  }
+  if (preset === 'last7') {
+    const start = new Date(now);
+    start.setDate(start.getDate() - 6);
+    return { startDate: toIsoDate(start), endDate: today };
+  }
+  if (preset === 'next7') {
+    const end = new Date(now);
+    end.setDate(end.getDate() + 6);
+    return { startDate: today, endDate: toIsoDate(end) };
+  }
+  if (preset === 'last30') {
+    const start = new Date(now);
+    start.setDate(start.getDate() - 29);
+    return { startDate: toIsoDate(start), endDate: today };
+  }
+  if (preset === 'this_month') {
+    const start = new Date(now.getFullYear(), now.getMonth(), 1);
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    return { startDate: toIsoDate(start), endDate: toIsoDate(end) };
+  }
+  return { startDate: '', endDate: '' };
+}
+
 export function ActivitiesPage({ openCreateSignal }: { openCreateSignal: number }) {
   const { user, assignableUsers, hasPermission } = useAuth();
   const [items, setItems] = useState<Activity[]>([]);
@@ -46,6 +84,10 @@ export function ActivitiesPage({ openCreateSignal }: { openCreateSignal: number 
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
   const [statusFilter, setStatusFilter] = useState('All');
   const [typeFilter, setTypeFilter] = useState('All');
+  const [search, setSearch] = useState('');
+  const [datePreset, setDatePreset] = useState<DateRangePreset>('all');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
 
   const [form, setForm] = useState({
@@ -67,6 +109,9 @@ export function ActivitiesPage({ openCreateSignal }: { openCreateSignal: number 
     setLoading(true);
     try {
       const qs = new URLSearchParams({ status: statusFilter, type: typeFilter });
+      if (search.trim()) qs.set('search', search.trim());
+      if (startDate) qs.set('startDate', startDate);
+      if (endDate) qs.set('endDate', endDate);
       const res = await apiFetch<{ items: Activity[] }>(`/activities?${qs.toString()}`);
       setItems(res.items || []);
     } catch (err: any) {
@@ -78,7 +123,7 @@ export function ActivitiesPage({ openCreateSignal }: { openCreateSignal: number 
 
   useEffect(() => {
     load();
-  }, [statusFilter, typeFilter]);
+  }, [statusFilter, typeFilter, search, startDate, endDate]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -197,23 +242,139 @@ export function ActivitiesPage({ openCreateSignal }: { openCreateSignal: number 
       />
 
       <FilterToolbar
-        hasActiveFilters={statusFilter !== 'All' || typeFilter !== 'All'}
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search subject, notes, or outcome..."
+        hasActiveFilters={
+          statusFilter !== 'All' ||
+          typeFilter !== 'All' ||
+          Boolean(search.trim()) ||
+          Boolean(startDate) ||
+          Boolean(endDate)
+        }
         onResetFilters={() => {
           setStatusFilter('All');
           setTypeFilter('All');
+          setSearch('');
+          setDatePreset('all');
+          setStartDate('');
+          setEndDate('');
         }}
       >
-        <select
-          value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value)}
-          aria-label="Filter by activity type"
-          className={CRM_SELECT}
-        >
-          <option value="All">All Activity Types</option>
-          {ACTIVITY_TYPES.map((t) => (
-            <option key={t} value={t}>{t}</option>
-          ))}
-        </select>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            aria-label="Filter by activity type"
+            className={CRM_SELECT}
+          >
+            <option value="All">All Activity Types</option>
+            {ACTIVITY_TYPES.map((t) => (
+              <option key={t} value={t}>{t}</option>
+            ))}
+          </select>
+
+          <select
+            value={datePreset}
+            onChange={(e) => {
+              const next = e.target.value as DateRangePreset;
+              setDatePreset(next);
+              if (next !== 'custom') {
+                const bounds = getPresetBounds(next);
+                setStartDate(bounds.startDate);
+                setEndDate(bounds.endDate);
+              }
+            }}
+            aria-label="Filter by date range preset"
+            className={CRM_SELECT}
+          >
+            <option value="all">All Dates</option>
+            <option value="today">Today</option>
+            <option value="last7">Last 7 Days</option>
+            <option value="next7">Next 7 Days</option>
+            <option value="last30">Last 30 Days</option>
+            <option value="this_month">This Month</option>
+            <option value="custom">Custom Range</option>
+          </select>
+
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="activity-start-date" className="text-[11px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+              From
+            </label>
+            <input
+              id="activity-start-date"
+              type="date"
+              aria-label="Activity start due date"
+              value={startDate}
+              max={endDate || undefined}
+              onChange={(e) => {
+                setDatePreset('custom');
+                setStartDate(e.target.value);
+              }}
+              className="h-9 px-2.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#635BDB]"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="activity-end-date" className="text-[11px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+              To
+            </label>
+            <input
+              id="activity-end-date"
+              type="date"
+              aria-label="Activity end due date"
+              value={endDate}
+              min={startDate || undefined}
+              onChange={(e) => {
+                setDatePreset('custom');
+                setEndDate(e.target.value);
+              }}
+              className="h-9 px-2.5 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#635BDB]"
+            />
+          </div>
+
+          <button
+            type="button"
+            aria-pressed={statusFilter === 'Overdue' && typeFilter === 'Follow-up'}
+            onClick={() => {
+              if (statusFilter === 'Overdue' && typeFilter === 'Follow-up') {
+                setStatusFilter('All');
+                setTypeFilter('All');
+              } else {
+                setStatusFilter('Overdue');
+                setTypeFilter('Follow-up');
+              }
+            }}
+            className={`h-9 px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              statusFilter === 'Overdue' && typeFilter === 'Follow-up'
+                ? 'border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-semibold'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
+            }`}
+          >
+            Overdue Follow-ups
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={statusFilter === 'Completed' && typeFilter === 'Phone Call'}
+            onClick={() => {
+              if (statusFilter === 'Completed' && typeFilter === 'Phone Call') {
+                setStatusFilter('All');
+                setTypeFilter('All');
+              } else {
+                setStatusFilter('Completed');
+                setTypeFilter('Phone Call');
+              }
+            }}
+            className={`h-9 px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              statusFilter === 'Completed' && typeFilter === 'Phone Call'
+                ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
+            }`}
+          >
+            Completed Calls
+          </button>
+        </div>
       </FilterToolbar>
 
       {loading ? (

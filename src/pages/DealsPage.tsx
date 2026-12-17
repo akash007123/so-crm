@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Briefcase, Download, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Briefcase, Download, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, downloadCsv } from '../api/client';
 import {
@@ -75,6 +75,7 @@ export function DealsPage({
   const [editing, setEditing] = useState<Deal | null>(null);
   const [form, setForm] = useState({ ...EMPTY_DEAL });
   const [detail, setDetail] = useState<any>(null);
+  const [exportingCsv, setExportingCsv] = useState(false);
 
   useEffect(() => {
     if (externalSearch !== search) setSearch(externalSearch);
@@ -196,6 +197,27 @@ export function DealsPage({
 
   const hasActiveFilters = Boolean(search.trim() || stageFilter !== 'All');
 
+  const handleExportDealsCsv = async () => {
+    setExportingCsv(true);
+    try {
+      const qs = new URLSearchParams();
+      if (stageFilter && stageFilter !== 'All') qs.set('stage', stageFilter);
+      if (search.trim()) qs.set('search', search.trim());
+      const queryStr = qs.toString();
+      const filename = hasActiveFilters ? 'sosapient_filtered_deals.csv' : 'sosapient_deals.csv';
+      await downloadCsv(`/deals/export${queryStr ? `?${queryStr}` : ''}`, filename);
+      toast.success(
+        hasActiveFilters
+          ? `Exported ${deals.length} filtered deal${deals.length === 1 ? '' : 's'} to CSV.`
+          : `Exported ${deals.length} deal${deals.length === 1 ? '' : 's'} to CSV.`
+      );
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to export deals CSV.');
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <ModuleHeader
@@ -208,11 +230,31 @@ export function DealsPage({
             {hasPermission('deals:export') && (
               <button
                 type="button"
-                onClick={() => downloadCsv('/deals/export', 'vantage_deals.csv').catch((e) => toast.error(e.message))}
-                className={CRM_BTN_SECONDARY}
+                disabled={exportingCsv || deals.length === 0}
+                onClick={handleExportDealsCsv}
+                className={`${CRM_BTN_SECONDARY} disabled:opacity-50 ${
+                  hasActiveFilters
+                    ? 'border-[#635BDB]/50 text-[#635BDB] dark:text-[#A5B4FC] bg-[#635BDB]/5 dark:bg-[#635BDB]/15'
+                    : ''
+                }`}
+                title={
+                  hasActiveFilters
+                    ? `Export ${deals.length} filtered deal(s) to CSV`
+                    : `Export all ${deals.length} accessible deal(s) to CSV`
+                }
               >
-                <Download className="h-3.5 w-3.5" />
-                <span>Export CSV</span>
+                {exportingCsv ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {exportingCsv
+                    ? 'Exporting...'
+                    : hasActiveFilters
+                      ? `Export Filtered CSV (${deals.length})`
+                      : 'Export CSV'}
+                </span>
               </button>
             )}
             {hasPermission('deals:create') && (

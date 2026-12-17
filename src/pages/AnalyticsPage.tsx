@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -14,7 +14,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Download, Printer } from 'lucide-react';
+import { Download, FileDown, Loader2, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch, downloadCsv } from '../api/client';
 import {
@@ -26,6 +26,10 @@ import {
   SummaryRibbon,
 } from '../components/ui/CrmDesignSystem';
 import { formatCurrency, SkeletonRows } from '../components/ui/Primitives';
+import { AiAnalyticsInsightsPanel } from '../components/ai-assistant/AiAnalyticsInsightsPanel';
+import { PredictiveRevenueForecastChart } from '../components/analytics/PredictiveRevenueForecastChart';
+import { RepWinLossTrendChart } from '../components/analytics/RepWinLossTrendChart';
+import { exportAnalyticsPdfReport } from '../utils/exportAnalyticsPdf';
 import { useAuth } from '../context/AuthContext';
 
 const WIN_LOSS_COLORS = ['#16A34A', '#635BDB', '#EF4444'];
@@ -36,19 +40,23 @@ export function AnalyticsPage() {
   const [range, setRange] = useState('all');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const forecastChartRef = useRef<HTMLDivElement | null>(null);
+
+  const defaultScope =
+    user?.role === 'HR'
+      ? 'hr'
+      : user?.role === 'Admin'
+        ? 'company'
+        : user?.role === 'Manager'
+          ? 'team'
+          : 'personal';
 
   useEffect(() => {
     (async () => {
       setLoading(true);
       try {
-        const defaultScope =
-          user?.role === 'HR'
-            ? 'hr'
-            : user?.role === 'Admin'
-              ? 'company'
-              : user?.role === 'Manager'
-                ? 'team'
-                : 'personal';
         const res = await apiFetch(`/dashboard/overview?scope=${defaultScope}&range=${range}`);
         setData(res);
       } catch (err: any) {
@@ -57,7 +65,7 @@ export function AnalyticsPage() {
         setLoading(false);
       }
     })();
-  }, [range, user?.role]);
+  }, [range, defaultScope]);
 
   const axisColor = theme === 'dark' ? '#94A3B8' : '#64748B';
   const gridColor = theme === 'dark' ? '#1E293B' : '#E2E8F0';
@@ -147,6 +155,50 @@ export function AnalyticsPage() {
 
   const k = data.kpis;
 
+  const rangeLabel =
+    range === '30d'
+      ? 'Last 30 Days'
+      : range === '90d'
+        ? 'Last 90 Days'
+        : range === '1y'
+          ? 'Last 12 Months'
+          : 'All Time';
+
+  const handleExportPdf = async () => {
+    setExportingPdf(true);
+    try {
+      const fileName = await exportAnalyticsPdfReport({
+        companyName: 'SoSapient CRM',
+        userRole: user?.role || 'Workspace',
+        rangeLabel,
+        kpis: k,
+        forecast: data.revenueForecast,
+        monthlySeries: data.monthlySeries,
+        leadsBySource: data.leadsBySource,
+        dealsPipeline: data.dealsPipeline,
+        chartContainerEl: forecastChartRef.current,
+      });
+      toast.success(`Exported ${fileName}`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Unable to generate PDF report.');
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  const handleExportAnalyticsCsv = async () => {
+    setExportingCsv(true);
+    try {
+      const fileName = `sales_analytics_${defaultScope}_${range}.csv`;
+      await downloadCsv(`/dashboard/export?scope=${defaultScope}&range=${range}`, fileName);
+      toast.success(`Exported ${fileName}`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Unable to export analytics CSV.');
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <ModuleHeader
@@ -185,6 +237,34 @@ export function AnalyticsPage() {
                 <span>Deals CSV</span>
               </button>
             )}
+            <button
+              type="button"
+              disabled={exportingCsv}
+              onClick={handleExportAnalyticsCsv}
+              className={`${CRM_BTN_SECONDARY} disabled:opacity-50`}
+              title="Download sales analytics summary, KPIs, pipeline forecast, and rep performance metrics as CSV"
+            >
+              {exportingCsv ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              )}
+              <span>{exportingCsv ? 'Exporting CSV...' : 'Export Analytics CSV'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={exportingPdf}
+              onClick={handleExportPdf}
+              className={`${CRM_BTN_SECONDARY} disabled:opacity-50`}
+              title="Download predictive revenue forecasting chart and analytics summary as PDF"
+            >
+              {exportingPdf ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileDown className="h-3.5 w-3.5 text-[#635BDB] dark:text-[#A5B4FC]" />
+              )}
+              <span>{exportingPdf ? 'Generating PDF...' : 'Export PDF Report'}</span>
+            </button>
             <button
               type="button"
               onClick={() => window.print()}
@@ -229,6 +309,18 @@ export function AnalyticsPage() {
             subtext: `vs ${formatCurrency(k.targetAmount)}`,
           },
         ]}
+      />
+
+      {/* AI Revenue & Manager Intelligence Insights */}
+      <AiAnalyticsInsightsPanel range={range} />
+
+      {/* Predictive Revenue Forecasting Chart */}
+      <PredictiveRevenueForecastChart
+        forecast={data.revenueForecast}
+        monthlySeries={data.monthlySeries}
+        kpis={k}
+        theme={theme}
+        chartCaptureRef={forecastChartRef}
       />
 
       {/* Charts Grid */}
@@ -298,6 +390,13 @@ export function AnalyticsPage() {
           </div>
         </div>
       </div>
+
+      {/* Win / Loss Conversion Rate Trend by Sales Representative */}
+      <RepWinLossTrendChart
+        data={data.repWinLossTrends}
+        theme={theme}
+        defaultMonths={range === '1y' ? 12 : 6}
+      />
 
       {/* Breakdown Tables */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

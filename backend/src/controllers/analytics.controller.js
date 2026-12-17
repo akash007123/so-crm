@@ -7,6 +7,7 @@ import {
 import { sendSuccess } from '../utils/apiResponse.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { buildSalesAnalyticsCsv } from '../utils/analyticsCsv.js';
 
 const SALES_KPI_IDS = [
   'kpi_total_leads',
@@ -20,6 +21,9 @@ const SALES_KPI_IDS = [
 ];
 
 const SALES_WIDGET_IDS = [
+  'w_target_progress',
+  'w_pipeline_forecast',
+  'w_revenue_forecast',
   'w_revenue_trend',
   'w_leads_status',
   'w_lead_sources',
@@ -27,6 +31,7 @@ const SALES_WIDGET_IDS = [
   'w_exec_perf',
   'w_recent_leads',
   'w_follow_ups',
+  'w_recent_crm_activity',
 ];
 
 const HR_KPI_IDS = ['hr_kpi_total', 'hr_kpi_active', 'hr_kpi_onboarding', 'hr_kpi_leave'];
@@ -87,6 +92,48 @@ export const getDashboardOverview = asyncHandler(async (req, res) => {
 
   const data = await buildSalesDashboardData(user, requestedScope, range);
   return sendSuccess(res, data);
+});
+
+const ALLOWED_EXPORT_RANGES = {
+  all: 'All Time',
+  '30d': 'Last 30 Days',
+  '90d': 'Last 90 Days',
+  '1y': 'Last 12 Months',
+};
+const ALLOWED_EXPORT_SCOPES = new Set(['', 'company', 'team', 'personal', 'hr']);
+
+export const exportAnalyticsCsv = asyncHandler(async (req, res) => {
+  const user = req.user;
+  const requestedScope = String(req.query.scope || '').toLowerCase();
+  const range = String(req.query.range || 'all').toLowerCase();
+
+  if (!ALLOWED_EXPORT_SCOPES.has(requestedScope)) {
+    throw new AppError('Invalid analytics export scope.', 400);
+  }
+  if (!Object.prototype.hasOwnProperty.call(ALLOWED_EXPORT_RANGES, range)) {
+    throw new AppError('Invalid analytics export range.', 400);
+  }
+
+  let data;
+  if (user.role === 'HR' || (requestedScope === 'hr' && user.role === 'Admin')) {
+    data = await buildHrDashboardData();
+  } else {
+    data = await buildSalesDashboardData(user, requestedScope, range);
+  }
+
+  const csvBody = buildSalesAnalyticsCsv(data, {
+    rangeLabel: ALLOWED_EXPORT_RANGES[range],
+  });
+  const safeScope = String(data.mode || 'sales').replace(/[^a-z0-9_-]/gi, '');
+  const safeRange = String(range).replace(/[^a-z0-9_-]/gi, '');
+
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="vantage_analytics_report_${safeScope}_${safeRange}.csv"`
+  );
+  res.setHeader('Cache-Control', 'no-store');
+  return res.send(csvBody);
 });
 
 export const getTvOverview = asyncHandler(async (_req, res) => {

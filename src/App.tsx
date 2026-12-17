@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Toaster } from 'sonner';
 import { CrmLayout } from './components/layout/CrmLayout';
+import { ForcePasswordChangeScreen } from './components/auth/ForcePasswordChangeScreen';
 import { ConsentBanner } from './components/public/ConsentBanner';
 import { PublicLayout } from './components/public/PublicLayout';
 import { BrandLogo } from './components/ui/BrandLogo';
@@ -18,7 +19,7 @@ import {
   ThankYouPage,
 } from './pages/PublicPages';
 import { RegionalCrmPage } from './pages/RegionalCrmPage';
-import type { PageId } from './types/crm';
+import type { NotificationItem, PageId } from './types/crm';
 import { initGa4IfConsented, trackPageView } from './utils/analytics';
 import { applyRouteSeo } from './utils/seo';
 
@@ -142,6 +143,10 @@ function CrmShell() {
     deal: 0,
     activity: 0,
   });
+  const [focusedLeadTarget, setFocusedLeadTarget] = useState<{
+    leadId: string;
+    signal: number;
+  } | null>(null);
 
   const navigate = useCallback((nextPath: string, replace = false) => {
     const normalized = normalizePath(nextPath);
@@ -198,6 +203,31 @@ function CrmShell() {
       navigate(`/app/${page}`);
     },
     [navigate]
+  );
+
+  const openNotificationRecord = useCallback(
+    (notif: Pick<NotificationItem, 'entity_type' | 'entity_id'>) => {
+      if (notif.entity_type === 'lead' && notif.entity_id) {
+        setFocusedLeadTarget((prev) => ({
+          leadId: notif.entity_id,
+          signal: (prev?.signal || 0) + 1,
+        }));
+        navigateAppPage('leads');
+        return;
+      }
+      if (notif.entity_type === 'deal') {
+        navigateAppPage('deals');
+        return;
+      }
+      if (notif.entity_type === 'user') {
+        navigateAppPage('users');
+        return;
+      }
+      if (notif.entity_type === 'activity') {
+        navigateAppPage('activities');
+      }
+    },
+    [navigateAppPage]
   );
 
   // Public routes (crawlable & accessible without authentication)
@@ -307,6 +337,10 @@ function CrmShell() {
     );
   }
 
+  if (user.must_change_password) {
+    return <ForcePasswordChangeScreen />;
+  }
+
   if (appPage === 'tv' && hasPermission('dashboard:tv')) {
     return (
       <Suspense fallback={<WorkspaceLoader />}>
@@ -328,42 +362,69 @@ function CrmShell() {
   const renderWorkspacePage = () => {
     switch (appPage) {
       case 'dashboard':
-        return <DashboardPage onNavigate={navigateAppPage} />;
+        return (
+          <DashboardPage
+            onNavigate={navigateAppPage}
+            onOpenNotification={openNotificationRecord}
+          />
+        );
       case 'leads':
         return hasPermission('leads:read') ? (
-          <LeadsPage externalSearch={globalSearch} openCreateSignal={createSignals.lead} />
+          <LeadsPage
+            externalSearch={globalSearch}
+            openCreateSignal={createSignals.lead}
+            focusedLeadTarget={focusedLeadTarget}
+          />
         ) : (
-          <DashboardPage onNavigate={navigateAppPage} />
+          <DashboardPage
+            onNavigate={navigateAppPage}
+            onOpenNotification={openNotificationRecord}
+          />
         );
       case 'lead-assignments':
         return hasPermission('leads:assign') ? (
           <LeadAssignmentsPage externalSearch={globalSearch} onNavigate={navigateAppPage} />
         ) : (
-          <DashboardPage onNavigate={navigateAppPage} />
+          <DashboardPage
+            onNavigate={navigateAppPage}
+            onOpenNotification={openNotificationRecord}
+          />
         );
       case 'emails':
         return hasPermission('leads:read') ? (
           <EmailTemplatesPage externalSearch={globalSearch} />
         ) : (
-          <DashboardPage onNavigate={navigateAppPage} />
+          <DashboardPage
+            onNavigate={navigateAppPage}
+            onOpenNotification={openNotificationRecord}
+          />
         );
       case 'deals':
         return hasPermission('deals:read') ? (
           <DealsPage externalSearch={globalSearch} openCreateSignal={createSignals.deal} />
         ) : (
-          <DashboardPage onNavigate={navigateAppPage} />
+          <DashboardPage
+            onNavigate={navigateAppPage}
+            onOpenNotification={openNotificationRecord}
+          />
         );
       case 'pipeline':
         return hasPermission('deals:read') ? (
           <PipelinePage onQuickAddDeal={() => handleQuickAdd('deal')} />
         ) : (
-          <DashboardPage onNavigate={navigateAppPage} />
+          <DashboardPage
+            onNavigate={navigateAppPage}
+            onOpenNotification={openNotificationRecord}
+          />
         );
       case 'activities':
         return hasPermission('activities:read') ? (
           <ActivitiesPage openCreateSignal={createSignals.activity} />
         ) : (
-          <DashboardPage onNavigate={navigateAppPage} />
+          <DashboardPage
+            onNavigate={navigateAppPage}
+            onOpenNotification={openNotificationRecord}
+          />
         );
       case 'analytics':
         return <AnalyticsPage />;
@@ -371,36 +432,56 @@ function CrmShell() {
         return hasPermission('targets:read') ? (
           <TargetsPage />
         ) : (
-          <DashboardPage onNavigate={navigateAppPage} />
+          <DashboardPage
+            onNavigate={navigateAppPage}
+            onOpenNotification={openNotificationRecord}
+          />
         );
       case 'notifications':
-        return <NotificationsPage />;
+        return <NotificationsPage onOpenNotification={openNotificationRecord} />;
       case 'users':
         return hasPermission('users:manage') ? (
           <UsersAdminPage />
         ) : (
-          <DashboardPage onNavigate={navigateAppPage} />
+          <DashboardPage
+            onNavigate={navigateAppPage}
+            onOpenNotification={openNotificationRecord}
+          />
         );
       case 'roles':
         return hasPermission('roles:manage') ? (
           <RolesPermissionsPage />
         ) : (
-          <DashboardPage onNavigate={navigateAppPage} />
+          <DashboardPage
+            onNavigate={navigateAppPage}
+            onOpenNotification={openNotificationRecord}
+          />
         );
       case 'audit':
         return hasPermission('audit:read') ? (
           <AuditLogsPage />
         ) : (
-          <DashboardPage onNavigate={navigateAppPage} />
+          <DashboardPage
+            onNavigate={navigateAppPage}
+            onOpenNotification={openNotificationRecord}
+          />
         );
       case 'settings':
         return hasPermission('settings:manage') ? (
           <CrmSettingsPage />
         ) : (
-          <DashboardPage onNavigate={navigateAppPage} />
+          <DashboardPage
+            onNavigate={navigateAppPage}
+            onOpenNotification={openNotificationRecord}
+          />
         );
       default:
-        return <DashboardPage onNavigate={navigateAppPage} />;
+        return (
+          <DashboardPage
+            onNavigate={navigateAppPage}
+            onOpenNotification={openNotificationRecord}
+          />
+        );
     }
   };
 
@@ -411,6 +492,7 @@ function CrmShell() {
       globalSearch={globalSearch}
       onGlobalSearchChange={setGlobalSearch}
       onQuickAdd={handleQuickAdd}
+      onOpenNotification={openNotificationRecord}
     >
       <Suspense fallback={<WorkspaceLoader />}>{renderWorkspacePage()}</Suspense>
     </CrmLayout>

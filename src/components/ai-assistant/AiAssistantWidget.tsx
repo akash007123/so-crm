@@ -33,6 +33,8 @@ import {
   fetchAiSuggestions,
   streamAiChat,
   submitAiMessageFeedback,
+  subscribeActiveCrmAiContext,
+  type AiActiveContextEntity,
   type AiConversationItem,
   type AiMessageItem,
 } from '../../services/aiService';
@@ -320,6 +322,11 @@ export function AiAssistantWidget({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [activeEntityContext, setActiveEntityContext] = useState<AiActiveContextEntity | null>(null);
+
+  useEffect(() => {
+    return subscribeActiveCrmAiContext(setActiveEntityContext);
+  }, []);
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -477,6 +484,9 @@ export function AiAssistantWidget({
         message: text,
         conversationId: activeConversationId,
         contextPage: activePage,
+        contextEntity: activeEntityContext
+          ? { type: activeEntityContext.type, id: activeEntityContext.id }
+          : null,
         signal: controller.signal,
         onStatus: (st) => setStatusText(st),
         onToken: (delta) => {
@@ -738,6 +748,7 @@ export function AiAssistantWidget({
                       <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <span className="truncate">
                         {user.role} scope · {PAGE_DISPLAY_LABELS[activePage]}
+                        {activeEntityContext ? ` · Focused: ${activeEntityContext.label}` : ''}
                       </span>
                     </p>
                   </div>

@@ -1,5 +1,5 @@
 import { DEFAULT_ROLE_PERMISSIONS, USER_ROLES } from '../constants/rbac.js';
-import { DEFAULT_SCORING_RULES } from '../constants/scoring.js';
+import { DEFAULT_SCORING_CONFIG, DEFAULT_SCORING_RULES } from '../constants/scoring.js';
 import {
   Activity,
   CrmSetting,
@@ -40,9 +40,12 @@ export async function seedDatabaseIfEmpty() {
     require_invite_for_signup: 'true',
     duplicate_lead_check: 'true',
     scoring_enabled: 'true',
-    scoring_hot_threshold: '70',
-    scoring_warm_threshold: '40',
+    scoring_urgent_threshold: String(DEFAULT_SCORING_CONFIG.urgentThreshold),
+    scoring_hot_threshold: String(DEFAULT_SCORING_CONFIG.hotThreshold),
+    scoring_warm_threshold: String(DEFAULT_SCORING_CONFIG.warmThreshold),
     scoring_auto_priority: 'false',
+    scoring_email_engagement_config: JSON.stringify(DEFAULT_SCORING_CONFIG.emailEngagement),
+    scoring_deal_size_config: JSON.stringify(DEFAULT_SCORING_CONFIG.dealSize),
   };
   for (const [key, value] of Object.entries(defaultSettings)) {
     await CrmSetting.findOneAndUpdate({ key }, { $setOnInsert: { key, value } }, { upsert: true });

@@ -12,6 +12,28 @@ const dealNoteSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const dealRiskAssessmentSchema = new mongoose.Schema(
+  {
+    risk_level: {
+      type: String,
+      enum: ['Low', 'Medium', 'High', 'Critical'],
+      default: 'Low',
+    },
+    risk_score: { type: Number, min: 0, max: 100, default: 0 },
+    is_stalled: { type: Boolean, default: false },
+    headline: { type: String, default: '', trim: true, maxlength: 240 },
+    bottlenecks: { type: [String], default: [] },
+    recommended_action: { type: String, default: '', trim: true, maxlength: 500 },
+    days_in_stage: { type: Number, default: 0 },
+    days_since_touch: { type: Number, default: null },
+    overdue_activities: { type: Number, default: 0 },
+    mode: { type: String, default: 'live_ai' },
+    model: { type: String, default: '' },
+    assessed_at: { type: Date, default: null },
+  },
+  { _id: false }
+);
+
 const dealSchema = new mongoose.Schema(
   {
     deal_code: { type: String, required: true, unique: true, trim: true },
@@ -34,9 +56,11 @@ const dealSchema = new mongoose.Schema(
     assigned_to: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     assigned_manager: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     product_service: { type: String, default: '', trim: true, maxlength: 140 },
+    lead_source: { type: String, default: '', trim: true, maxlength: 80 },
     priority: { type: String, enum: PRIORITIES, default: 'Medium' },
     description: { type: String, default: '', trim: true, maxlength: 2000 },
     notes: { type: [dealNoteSchema], default: [] },
+    ai_risk_assessment: { type: dealRiskAssessmentSchema, default: null },
     closed_at: { type: Date, default: null },
     is_deleted: { type: Boolean, default: false },
     created_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },

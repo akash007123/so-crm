@@ -17,16 +17,51 @@ import {
 } from '../models/index.js';
 import { getRolePermissions } from '../middleware/auth.middleware.js';
 import { writeAuditLog } from '../services/audit.service.js';
+import { notifyAdminsCrmActivity } from '../services/notification.service.js';
+import { disconnectUserSockets, syncUserSocketRole } from '../realtime/socket.js';
 import {
   getScoringConfig,
   getScoringSummary,
   recalculateAllLeads,
 } from '../services/scoring.service.js';
+import { dispatchWelcomeEmailForUser } from '../services/welcomeEmail.service.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { escapeRegex } from '../utils/csv.js';
 import { hashPassword } from '../utils/jwt.js';
+
+function generateTemporaryPassword() {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnpqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%&*';
+  const all = upper + lower + digits + symbols;
+  const pick = (pool) => pool[crypto.randomInt(0, pool.length)];
+
+  const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+  while (chars.length < 12) {
+    chars.push(pick(all));
+  }
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = crypto.randomInt(0, i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+}
+
+function deriveUsername(rawUsername, email) {
+  const cleaned = String(rawUsername || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '');
+  if (cleaned) return cleaned.slice(0, 60);
+  const emailLocal = String(email || '')
+    .split('@')[0]
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '');
+  return (emailLocal || `user_${crypto.randomBytes(3).toString('hex')}`).slice(0, 60);
+}
 
 const AVATAR_PALETTE = ['#635BDB', '#0EA5E9', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899'];
 
@@ -61,10 +96,16 @@ export const listAdminUsers = asyncHandler(async (_req, res) => {
       id: String(u._id),
       first_name: u.first_name,
       last_name: u.last_name,
+      username: u.username || '',
       email: u.email,
       mobile: u.mobile || '',
       role: u.role,
       status: u.status,
+      must_change_password: Boolean(u.must_change_password),
+      welcome_email_status: u.welcome_email_status || 'not_sent',
+      welcome_email_sent_at: u.welcome_email_sent_at || null,
+      welcome_email_error: u.welcome_email_error || '',
+      welcome_email_attempts: u.welcome_email_attempts || 0,
       manager_id: u.manager_id ? String(u.manager_id._id) : null,
       manager_name: u.manager_id ? `${u.manager_id.first_name} ${u.manager_id.last_name}` : null,
       department: u.department,
@@ -92,35 +133,191 @@ export const listAdminUsers = asyncHandler(async (_req, res) => {
 
 export const createAdminUser = asyncHandler(async (req, res) => {
   const d = req.body;
-  const dup = await User.findOne({ email: d.email.toLowerCase() }).select('_id').lean();
-  if (dup) throw new AppError('A user with this email already exists.', 409);
+  const normalizedEmail = d.email.toLowerCase().trim();
+  const normalizedUsername = deriveUsername(d.username, normalizedEmail);
 
-  const created = await User.create({
-    first_name: d.first_name,
-    last_name: d.last_name,
-    email: d.email.toLowerCase(),
-    mobile: d.mobile || '',
-    password_hash: await hashPassword(d.password),
-    role: d.role,
-    status: 'active',
-    department: d.department || 'Sales',
-    designation: d.designation || d.role,
-    manager_id: d.manager_id && mongoose.isValidObjectId(d.manager_id) ? d.manager_id : null,
-    avatar_color: AVATAR_PALETTE[Math.floor(Math.random() * AVATAR_PALETTE.length)],
-  });
+  const dupEmail = await User.findOne({ email: normalizedEmail }).select('_id').lean();
+  if (dupEmail) throw new AppError('A user with this email already exists.', 409);
 
-  await writeAuditLog({
-    userId: req.user._id,
-    userName: `${req.user.first_name} ${req.user.last_name}`,
-    userRole: req.user.role,
-    action: 'CREATE_USER',
-    module: 'User Management',
-    recordId: created._id,
-    newValue: { email: created.email, role: created.role },
-    ipAddress: req.ip || '',
-  });
+  if (normalizedUsername) {
+    const dupUsername = await User.findOne({ username: normalizedUsername }).select('_id').lean();
+    if (dupUsername) {
+      throw new AppError('This username is already assigned to another account.', 409);
+    }
+  }
 
-  return sendSuccess(res, created.toJSON(), { statusCode: 201 });
+  let temporaryPassword =
+    d.password && String(d.password).trim().length >= 8
+      ? String(d.password)
+      : generateTemporaryPassword();
+
+  try {
+    const passwordHash = await hashPassword(temporaryPassword);
+
+    const created = await User.create({
+      first_name: d.first_name,
+      last_name: d.last_name,
+      username: normalizedUsername,
+      email: normalizedEmail,
+      mobile: d.mobile || '',
+      password_hash: passwordHash,
+      role: d.role,
+      status: 'active',
+      must_change_password: true,
+      welcome_email_status: 'not_sent',
+      department: d.department || 'Sales',
+      designation: d.designation || d.role,
+      manager_id: d.manager_id && mongoose.isValidObjectId(d.manager_id) ? d.manager_id : null,
+      avatar_color: AVATAR_PALETTE[Math.floor(Math.random() * AVATAR_PALETTE.length)],
+    });
+
+    await writeAuditLog({
+      userId: req.user._id,
+      userName: `${req.user.first_name} ${req.user.last_name}`,
+      userRole: req.user.role,
+      action: 'CREATE_USER',
+      module: 'User Management',
+      recordId: created._id,
+      newValue: {
+        email: created.email,
+        username: created.username,
+        role: created.role,
+        must_change_password: true,
+      },
+      ipAddress: req.ip || '',
+    });
+
+    let welcomeEmail = {
+      sent: false,
+      skipped: true,
+      status: 'not_sent',
+      mode: 'disabled',
+    };
+
+    if (d.send_welcome_email !== false) {
+      welcomeEmail = await dispatchWelcomeEmailForUser({
+        user: created,
+        temporaryPassword,
+        createdBy: req.user,
+        isResend: false,
+      });
+    }
+
+    await notifyAdminsCrmActivity({
+      actor: req.user,
+      excludeActor: true,
+      eventType: 'USER_CREATED',
+      title: `New User Created · ${created.first_name} ${created.last_name}`,
+      message: `${req.user.first_name} ${req.user.last_name} created ${created.role} account for ${created.email}.`,
+      type: 'info',
+      entityType: 'user',
+      entityId: created._id,
+      metadata: {
+        userId: String(created._id),
+        email: created.email,
+        role: created.role,
+        action: 'User Created',
+        timestamp: new Date().toISOString(),
+      },
+    });
+
+    const refreshedUser = await User.findById(created._id).lean();
+    const safeUser = refreshedUser
+      ? {
+          id: String(refreshedUser._id),
+          first_name: refreshedUser.first_name,
+          last_name: refreshedUser.last_name,
+          username: refreshedUser.username || '',
+          email: refreshedUser.email,
+          mobile: refreshedUser.mobile || '',
+          role: refreshedUser.role,
+          status: refreshedUser.status,
+          must_change_password: Boolean(refreshedUser.must_change_password),
+          welcome_email_status: refreshedUser.welcome_email_status || 'not_sent',
+          welcome_email_sent_at: refreshedUser.welcome_email_sent_at || null,
+          welcome_email_error: refreshedUser.welcome_email_error || '',
+          welcome_email_attempts: refreshedUser.welcome_email_attempts || 0,
+          manager_id: refreshedUser.manager_id ? String(refreshedUser.manager_id) : null,
+          department: refreshedUser.department,
+          designation: refreshedUser.designation,
+          avatar_color: refreshedUser.avatar_color,
+          created_at: refreshedUser.created_at,
+        }
+      : created.toJSON();
+
+    return sendSuccess(
+      res,
+      {
+        ...safeUser,
+        welcomeEmail,
+      },
+      { statusCode: 201 }
+    );
+  } finally {
+    temporaryPassword = '';
+  }
+});
+
+export const resendWelcomeEmail = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError('Invalid user ID.', 400);
+  }
+  const user = await User.findById(req.params.id);
+  if (!user) throw new AppError('User not found.', 404);
+  if (user.status !== 'active') {
+    throw new AppError('Welcome emails can only be resent to active accounts.', 400);
+  }
+
+  let freshTempPassword = generateTemporaryPassword();
+  try {
+    user.password_hash = await hashPassword(freshTempPassword);
+    user.must_change_password = true;
+    await user.save();
+
+    await RefreshToken.updateMany(
+      { user_id: user._id, revoked_at: null },
+      { $set: { revoked_at: new Date() } }
+    );
+    disconnectUserSockets(user._id);
+
+    const welcomeEmail = await dispatchWelcomeEmailForUser({
+      user,
+      temporaryPassword: freshTempPassword,
+      createdBy: req.user,
+      isResend: true,
+      forceResend: true,
+    });
+
+    await writeAuditLog({
+      userId: req.user._id,
+      userName: `${req.user.first_name} ${req.user.last_name}`,
+      userRole: req.user.role,
+      action: 'RESEND_WELCOME_EMAIL',
+      module: 'User Management',
+      recordId: user._id,
+      newValue: {
+        email: user.email,
+        welcome_email_status: welcomeEmail.status,
+        mode: welcomeEmail.mode,
+      },
+      ipAddress: req.ip || '',
+    });
+
+    const refreshed = await User.findById(user._id).lean();
+    return sendSuccess(res, {
+      user: {
+        id: String(refreshed._id),
+        welcome_email_status: refreshed.welcome_email_status,
+        welcome_email_sent_at: refreshed.welcome_email_sent_at,
+        welcome_email_error: refreshed.welcome_email_error || '',
+        welcome_email_attempts: refreshed.welcome_email_attempts || 0,
+        must_change_password: Boolean(refreshed.must_change_password),
+      },
+      welcomeEmail,
+    });
+  } finally {
+    freshTempPassword = '';
+  }
 });
 
 export const updateAdminUser = asyncHandler(async (req, res) => {
@@ -151,6 +348,9 @@ export const updateAdminUser = asyncHandler(async (req, res) => {
       { user_id: existing._id, revoked_at: null },
       { $set: { revoked_at: new Date() } }
     );
+    disconnectUserSockets(existing._id);
+  } else if (prev.role !== existing.role) {
+    await syncUserSocketRole(existing._id, prev.role, existing.role);
   }
 
   await writeAuditLog({
@@ -428,10 +628,18 @@ export const updateScoringConfig = asyncHandler(async (req, res) => {
   const d = req.body;
   const entries = [
     ['scoring_enabled', String(d.enabled)],
+    ['scoring_urgent_threshold', String(d.urgentThreshold ?? 85)],
     ['scoring_hot_threshold', String(d.hotThreshold)],
     ['scoring_warm_threshold', String(d.warmThreshold)],
     ['scoring_auto_priority', String(d.autoSyncPriority)],
   ];
+
+  if (d.emailEngagement) {
+    entries.push(['scoring_email_engagement_config', JSON.stringify(d.emailEngagement)]);
+  }
+  if (d.dealSize) {
+    entries.push(['scoring_deal_size_config', JSON.stringify(d.dealSize)]);
+  }
 
   for (const [key, value] of entries) {
     await CrmSetting.findOneAndUpdate(
